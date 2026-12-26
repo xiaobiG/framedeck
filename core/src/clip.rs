@@ -1034,37 +1034,26 @@ impl Export {
         verify
             .args(["-nostdin", "-xerror", "-threads:v", "4", "-i"])
             .arg(path);
-        if self.selected.is_some() {
-            verify.args(["-frames:v", "3"]);
-        } else {
-            verify.args(["-nostats", "-progress", "pipe:1"]);
-        }
+        // A corrupt AAC packet or broken reference can occur entirely
+        // between clean endpoints. Decode every output stream to EOF.
+        verify.args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-nostats",
+            "-progress",
+            "pipe:1",
+        ]);
         run(
             verify.args(decode),
             "导出片段无法解码",
-            self.selected.is_none().then_some(range.length()),
+            Some(range.length()),
             &Context {
                 cancel: cx.cancel,
                 report: &|_| {},
             },
         )?;
-        if self.selected.is_some() && written.duration > SECOND {
-            run(
-                tool("ffmpeg")
-                    .args([
-                        "-nostdin",
-                        "-xerror",
-                        "-ss",
-                        &seconds(written.duration - SECOND),
-                        "-i",
-                    ])
-                    .arg(path)
-                    .args(decode),
-                "片段结尾无法解码，已停止保存",
-                None,
-                cx,
-            )?;
-        }
         let stem = job.source.file_stem().unwrap_or_default().to_string_lossy();
         let first = self.frame_pts.first().copied().unwrap_or(range.start);
         let actual = Range {

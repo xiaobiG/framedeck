@@ -33,14 +33,14 @@ $sampleDir = Join-Path $pkg ('Sample ' + [char]0x89c6 + [char]0x9891)
 New-Item -ItemType Directory -Path $sampleDir | Out-Null
 $sampleName = if ($WebmSource) { 'sample.webm' } else { 'sample.mp4' }
 $encoding = if ($WebmSource) {
-    @('-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=16','-c:v','libvpx-vp9','-deadline','realtime','-cpu-used','8','-g','48','-c:a','libopus')
+    @('-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=32','-c:v','libvpx-vp9','-deadline','realtime','-cpu-used','8','-g','48','-c:a','libopus')
 } else {
-    @('-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=16',
-      '-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=16',
+    @('-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=32',
+      '-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=32',
       '-map','0:v','-map','1:a','-map','2:a','-disposition:a:0','0','-disposition:a:1','default',
-      '-c:v','libx264','-preset','veryfast','-g','384','-sc_threshold','0','-c:a','aac')
+      '-c:v','libx264','-preset','veryfast','-g','768','-sc_threshold','0','-c:a','aac')
 }
-& "$pkg/Tools/ffmpeg.exe" -nostdin -v error -f lavfi -i 'testsrc2=size=480x270:rate=24:duration=16' @encoding -n "$sampleDir/$sampleName"
+& "$pkg/Tools/ffmpeg.exe" -nostdin -v error -f lavfi -i 'testsrc2=size=480x270:rate=24:duration=32' @encoding -n "$sampleDir/$sampleName"
 Assert-FrameDeckTest ($LASTEXITCODE -eq 0) 'Local FFmpeg generates fixture'
 $sampleHash = (Get-FileHash -LiteralPath "$sampleDir/$sampleName").Hash
 # Leave all settings untouched to exercise the default Clips directory.
@@ -132,7 +132,9 @@ $moved = Start-TestWindow 'Moved'
 try {
     Assert-FrameDeckTest ($moved.process.MainWindowTitle.Contains($sampleName)) 'Resume after moving the directory without passing any arguments'
     $lostFocus = $false
-    foreach ($key in 0x47,0xdb,0xdd,0x74) {
+    # Frame stepping pauses playback, so marking a short selection does
+    # not depend on wall time or how long the preceding launches took.
+    foreach ($key in 0xbe,0x47,0xdb,0xbe,0xbe,0xbe,0xbe,0xbe,0xbe,0xdd,0x74) {
         if (![FrameDeckAcceptance]::Press($moved.process.MainWindowHandle,$key)) { $lostFocus = $true }
         Start-Sleep -Milliseconds 600
     }
@@ -143,7 +145,7 @@ try {
         if (Test-Path -LiteralPath "$pkg/Clips") { $clips = @(Get-ChildItem -LiteralPath "$pkg/Clips" -Filter '*.mp4') }
     } until ($clips.Count -eq 2 -or [datetime]::UtcNow -ge $deadline)
     if ($clips.Count -ne 2 -and $lostFocus) { throw 'Test window lost focus. Repeat on an unlocked interactive desktop.' }
-    if ($clips.Count -ne 2) { throw "Expected G and F5 exports after sending four shortcuts, found $($clips.Count)" }
+    if ($clips.Count -ne 2) { throw "Expected G and F5 exports after marking six frames, found $($clips.Count)" }
     Write-Output 'PASS G and F5 create two distinct exports using only bundled tools'
     $durations = @()
     foreach ($clip in $clips) {
@@ -157,7 +159,7 @@ try {
         $durations += [double]$duration
     }
     if (!$WebmSource) { Assert-FrameDeckTest (($durations | Measure-Object -Maximum).Maximum -le 5.1) 'Long GOP exports only the requested interval' }
-    Assert-FrameDeckTest (($durations | Measure-Object -Minimum).Minimum -lt 2 -and ($durations | Measure-Object -Maximum).Maximum -ge 3) "Decoded both outputs ($durations seconds)"
+    Assert-FrameDeckTest ([Math]::Abs(($durations | Measure-Object -Minimum).Minimum - 0.25) -lt 0.05 -and ($durations | Measure-Object -Maximum).Maximum -ge 3) "Decoded both outputs ($durations seconds)"
 } finally { Close-TestWindow $moved }
 
 $ini = Get-Item -LiteralPath "$pkg/Data/preferences.ini"

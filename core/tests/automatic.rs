@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::{
     cell::Cell,
     fs,
+    process::Command,
     sync::atomic::{AtomicBool, Ordering},
 };
 use support::{damage, precise, sample, streams};
@@ -106,8 +107,8 @@ fn remux_retries_audio_then_uses_alternate_and_respects_cancel() {
     assert_eq!(count, 2);
     assert_eq!(streams(&out.unwrap())[1]["sample_rate"], "48000");
     let j = precise(&path);
-    let (out, count, notice) = damage(&j, 2);
-    assert!(notice.contains("改用音频流 #2") && count == 3);
+    let (out, count, notice) = damage(&j, 1);
+    assert!(notice.contains("改用音频流 #2") && count == 2);
     assert_eq!(streams(&out.unwrap())[1]["channels"], 2);
     let cancel = AtomicBool::new(false);
     let count = Cell::new(0);
@@ -140,4 +141,62 @@ fn surround_sound_retained_then_downmixed_on_failure() {
         assert!(count == 2 && notice.contains("立体声"));
         assert_eq!(streams(&out.unwrap())[1]["channels"], 2);
     }
+}
+
+#[test]
+fn corrupt_middle_of_aac_is_not_published_as_a_clean_remux() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = sample(
+        tmp.path(),
+        "broken.mp4",
+        "-map 0:v -map 1:a -map 3:a -c:v libx264 -g 48 -sc_threshold 0 -bf 0 -c:a aac",
+    );
+    // Damage the middle of the first mono track only. Both endpoints
+    // and the stereo alternate remain readable.
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "packet=pts_time,pos,size",
+            "-of",
+            "json",
+        ])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(probe.status.success());
+    let meta: Value = serde_json::from_slice(&probe.stdout).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let mut damaged = 0;
+    for packet in meta["packets"].as_array().unwrap() {
+        let number = |k: &str| packet[k].as_str().unwrap().parse::<usize>().unwrap();
+        let t = packet["pts_time"].as_str().unwrap().parse::<f64>().unwrap();
+        if (5.0..7.0).contains(&t) {
+            let start = number("pos");
+            bytes[start..start + number("size")].fill(0xff);
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 60);
+    fs::write(&path, &bytes).unwrap();
+    let quick = Job::new(path.clone(), tmp.path().into(), 6.).unwrap();
+    let mut cut = Job::capture_range(path.clone(), None, 4.25, 8.25).unwrap();
+    cut.destination(tmp.path().into()).unwrap();
+    for task in [quick, cut] {
+        let (out, _, notice) = damage(&task, 0);
+        let file = out.unwrap();
+        assert!(notice.contains("改用音频流 #2"), "{notice}");
+        assert_eq!(streams(&file)[1]["channels"], 2);
+        assert!(Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-xerror", "-i"])
+            .arg(file)
+            .args(["-f", "null", "-"])
+            .status()
+            .unwrap()
+            .success());
+    }
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }

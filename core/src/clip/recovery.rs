@@ -58,7 +58,7 @@ impl Export {
         if self.decoded.is_some() {
             notes.push("播放器解码".to_owned());
         } else if self.repair {
-            notes.push("已启用容错解码".to_owned());
+            notes.push("已启用容错解码，请检查片段".to_owned());
         }
         match &self.media.sound {
             None if first.is_some() => notes.insert(0, "音轨不可用，仅保存画面".to_owned()),
@@ -120,6 +120,17 @@ impl Export {
                     return Ok(name);
                 }
             }
+            // Preserve the original video if a different embedded track
+            // makes the aligned clip independently decodable.
+            if job.automatic {
+                for other in &self.media.alternates {
+                    next.media.sound = Some(other.clone());
+                    if let Some(name) = attempt(&next, job)? {
+                        return Ok(name);
+                    }
+                }
+                next.media.sound.clone_from(&self.media.sound);
+            }
             (cx.report)(Stage::Method("直拷未通过检查，按请求区间重新编码".into()));
             match encode_plan(job, self.media.clone(), self.request, cx) {
                 Ok(full) => {
@@ -147,6 +158,18 @@ impl Export {
             next.stereo = true;
             if let Some(name) = attempt(&next, &safe)? {
                 return Ok(name);
+            }
+        }
+        // A tolerant decoder can pad a broken track with silence. Prefer
+        // clean audio over doing that, including on a precise selection.
+        if next.format.is_some() {
+            for other in &self.media.alternates {
+                let mut alt = next.clone();
+                alt.media.sound = Some(other.clone());
+                alt.stereo = false;
+                if let Some(name) = attempt(&alt, &safe)? {
+                    return Ok(name);
+                }
             }
         }
         if next.format.as_ref().is_some_and(|f| f.ten || f.hevc) {

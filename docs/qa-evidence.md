@@ -70,6 +70,7 @@
 | R43 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `remux_retries_audio_then_uses_alternate_and_respects_cancel` |
 | R44 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `surround_sound_retained_then_downmixed_on_failure` |
 | R45 | 播放器 | [core/tests/decoder.rs](../core/tests/decoder.rs) | `staged_player_decodes_and_validates_recovery_fragment` |
+| R46 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `corrupt_middle_of_aac_is_not_published_as_a_clean_remux` |
 | U01 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore exact entry, pause and time` |
 | U02 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore mode and output, exclude temporary files` |
 | U03 | 浏览 | [scripts/smoke-library.ps1](../scripts/smoke-library.ps1) | `PASS SQLite integrity, bookmark and temporary path isolation` |
