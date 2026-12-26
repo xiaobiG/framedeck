@@ -49,7 +49,7 @@ def verify(path):
         require(len({p.casefold() for p in names}) == len(names), "Duplicate filename")
         for name in names:
             require(name.startswith("FrameDeck/") and not re.search(
-                r"(?i)(?:\\|:|//|/(?:\.\.?|\.git|data|\.deps|target|build)/|Qt6Test|qmldbg_|"
+                r"(?i)(?:\\|:|//|/(?:\.\.?|\.git|data|clips|\.deps|target|build)/|Qt6Test|qmldbg_|"
                 r"\.(?:sqlite3.*|ini|log|pdb|wsb|part|mp4|mov|mkv|webm|env|xlsx)$)", name
             ), "Unexpected package entry")
         manifest = "FrameDeck/files.sha256"

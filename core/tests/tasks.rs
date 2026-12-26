@@ -82,7 +82,8 @@ fn long_gop_offers_verified_boundaries_or_only_requested_frames() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("长间隔.mp4");
     fixture(&file, 48, 480);
-    let job = Job::new(file, dir.path().into(), 5.25).unwrap();
+    let mut job = Job::new(file, dir.path().into(), 5.25).unwrap();
+    job.automatic = false;
     let Outcome::Decide(choice) = job
         .execute(&Context {
             cancel: &AtomicBool::new(false),

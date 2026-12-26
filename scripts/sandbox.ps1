@@ -1,5 +1,5 @@
 # Generate an optional, machine-local offline test. Never map the project or a user's Data directory.
-param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.5.0-win64-portable.zip")
+param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.6.0-win64-portable.zip")
 $ErrorActionPreference = 'Stop'
 $zip = (Resolve-Path -LiteralPath $Archive).Path
 $dir = Split-Path -Parent $zip

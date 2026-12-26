@@ -60,6 +60,7 @@ public:
     Q_INVOKABLE void adjustVolume(int delta);
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE QVariantMap snapshot();
+    Q_INVOKABLE bool prepareClips();
     Q_INVOKABLE QVariantMap exportTracks();
     bool frameBusy() const { return m_saving || !m_frame.isNull(); }
     Q_INVOKABLE void captureFrame();

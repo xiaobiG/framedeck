@@ -1,12 +1,12 @@
 # 设计与回归矩阵
 
-面向 FrameDeck Desktop 0.5.0。按模块找到入口和约束，再用相同前缀定位[逐项用例](qa-cases.md)和[自动化证据](qa-evidence.md)。本文的优先级与联测范围是给维护者的建议。
+面向 FrameDeck Desktop 0.6.0。按模块找到入口和约束，再用相同前缀定位[逐项用例](qa-cases.md)和[自动化证据](qa-evidence.md)。本文的优先级与联测范围是给维护者的建议。
 
 ## 怎样选用例
 
 | 场景 | 建议执行 | 判定与记录 |
 | --- | --- | --- |
-| 日常点检 | PKG-03、DATA-04、LIB-04、PLAY-03、SEEK-01、QUICK-02、RANGE-03、OUT-01、TRACK-01、SAFE-01、JOB-02、FMT-13 | 12 项覆盖解压、浏览、切片、复制与恢复。缺专用环境时记阻塞。 |
+| 日常点检 | PKG-03、DATA-04、LIB-04、PLAY-03、SEEK-01、QUICK-08、RANGE-03、OUT-05、TRACK-04、SAFE-01、JOB-02、FMT-13 | 12 项覆盖解压、浏览、切片、复制与恢复。缺专用环境时记阻塞。 |
 | 修改功能 | 本模块全部用例，再查下表的联测模块 | 至少重跑关联的 P0 和缺陷复现步骤。变更预期时一并更新测试与编号。 |
 | 候选版本 | 运行核心和窗口回归、解压实际 ZIP 复测，优先核对全部 P0 | 未验证项与已知问题分列。出现覆盖文件、选错源、音画错误时应停止分发并调查。 |
 | 扩展格式 | 按 FMT 的容器、视频、音频和色彩组合增加样片 | 分开记录发现、播放、G 与 F5。对成品探测并完整解码。 |
@@ -31,13 +31,13 @@
 | [PLAY](qa-cases.md#play) | 播放与预览控制 | K 播放或暂停。↑↓ 换片，←→ 向前后随机定位。单条、列表循环或随机。倍速 0.1× 至 4×，M 静音。 | 目录默认单条循环，临时默认列表循环。空格在目录复制并前进，在临时列表控制播放。预览参数与导出隔离。 | [app/Main.qml](../app/Main.qml)、[app/PlaybackControls.qml](../app/PlaybackControls.qml)、[app/player.cpp](../app/player.cpp) | LIB, SEEK, RANGE, SAFE |
 | [SEEK](qa-cases.md#seek) | 进度条与定位 | 拖动或点击定位。请求期间显示最新目标，确认后再跟随播放头。 | 合并连续请求，禁用旧帧快照。超时要解除忙碌状态，换片丢弃旧定位结果。 | [app/player.cpp](../app/player.cpp)、[app/PlaybackControls.qml](../app/PlaybackControls.qml) | PLAY, UI, SHOT, RANGE |
 | [UI](qa-cases.md#ui) | 透明四区与快捷键 | 两侧各 1/3 换片。中左 1/6 纵向定位，上端片尾。中右 1/6 微调，上端 +2 秒、下端 −2 秒。F 全屏，C 切剪辑条。 | 按下时锁定区域。中部右键截图，最右区右键播放暂停。浮层拦截点击，弹窗拦截导出键。可切回单击播放。 | [app/ControlZones.qml](../app/ControlZones.qml)、[app/Main.qml](../app/Main.qml)、[app/Preferences.qml](../app/Preferences.qml) | SEEK, SHOT, QUICK, RANGE |
-| [SHOT](qa-cases.md#shot) | 截图与剪贴板 | S 或中区右键截取源画面。保存 JPG 或 PNG，同时复制 PNG。取消首次选目录时只复制。 | 排除控件，按帧时间命名，重名避让。支持的 HDR 映射为 SDR。系统剪贴板单独实测。 | [app/frame.cpp](../app/frame.cpp)、[app/player.cpp](../app/player.cpp)、[app/Main.qml](../app/Main.qml) | SEEK, COLOR, SAFE |
-| [QUICK](qa-cases.md#quick) | G 快速片段 | G 或快速片段按钮取前 2 秒、后 3 秒，超片头片尾时截断。优先按安全关键帧向外对齐。 | 额外时长超过 5 秒先询问。无法安全直拷时可按请求区间转码。明确选择长片直拷后失败不得静默改短片。 | [core/src/clip.rs](../core/src/clip.rs)、[bridge/src/lib.rs](../bridge/src/lib.rs)、[app/Tasks.qml](../app/Tasks.qml) | SEEK, OUT, TRACK, JOB, SAFE |
+| [SHOT](qa-cases.md#shot) | 截图与剪贴板 | S 或中区右键截取源画面。保存 JPG 或 PNG，同时复制 PNG。默认保存到 Clips。 | 排除控件，按帧时间命名，重名避让。支持的 HDR 映射为 SDR。系统剪贴板单独实测。 | [app/frame.cpp](../app/frame.cpp)、[app/player.cpp](../app/player.cpp)、[app/Main.qml](../app/Main.qml) | SEEK, COLOR, SAFE |
+| [QUICK](qa-cases.md#quick) | G 快速片段 | G 或快速片段按钮取前 2 秒、后 3 秒，超片头片尾时截断。优先按安全关键帧向外对齐。 | 额外时长超过 5 秒自动按请求区间剪辑，手动模式先询问。明确选择长片直拷后失败不得静默改短片。 | [core/src/clip.rs](../core/src/clip.rs)、[bridge/src/lib.rs](../bridge/src/lib.rs)、[app/Tasks.qml](../app/Tasks.qml) | SEEK, OUT, TRACK, JOB, SAFE |
 | [RANGE](qa-cases.md#range) | 逐帧、选区与精剪 | 逗号和句号逐帧，方括号设 A、B，Ctrl+] 到片尾，L 循环，F5 按 [A,B) 导出。 | 以实际显示时间戳为准，包含 A 帧，排除 B 帧。换片清标记。变帧率不能按平均帧率推算。 | [app/player.cpp](../app/player.cpp)、[app/Main.qml](../app/Main.qml)、[core/src/clip.rs](../core/src/clip.rs)、[core/src/clip/encode.rs](../core/src/clip/encode.rs) | SEEK, SMART, TRACK, FMT |
 | [SMART](qa-cases.md#smart) | 智能剪辑与回退 | 精剪可切智能或整段编码。符合条件时保留完整帧组，必要时只重编码首尾。 | 混合拼接限兼容 MP4 系列 H.264、8 位 SDR、4:2:0 到 MP4。验证接缝和帧数，失败整段重做。音频连续编码。 | [core/src/clip/smart.rs](../core/src/clip/smart.rs)、[core/src/clip/encode.rs](../core/src/clip/encode.rs)、[core/src/clip.rs](../core/src/clip.rs) | RANGE, OUT, COLOR, SAFE |
-| [OUT](qa-cases.md#out) | 容器与质量偏好 | 设置可选 MP4、MKV、WebM。首次默认 MP4、软件高质量。F4 不受容器选择影响。 | 按实际流选直拷、只转音频或全转。硬件优先仅适用 MP4、MKV，试编码或校验失败再用软件。 | [app/Preferences.qml](../app/Preferences.qml)、[core/src/clip.rs](../core/src/clip.rs)、[core/src/clip/encode.rs](../core/src/clip/encode.rs)、[core/src/task.rs](../core/src/task.rs) | FMT, COLOR, TRACK, JOB |
-| [TRACK](qa-cases.md#track) | 音轨与字幕 | FFprobe 识别主画面和内嵌音轨。多音轨或带字幕先确认，可选一条音轨。 | 不把封面当主画面，多条主视频拒绝。无声不补轨，字幕不写入片段。需全部原始流用 F4。 | [core/src/clip.rs](../core/src/clip.rs)、[core/src/task.rs](../core/src/task.rs)、[app/Main.qml](../app/Main.qml) | OUT, RANGE, JOB |
-| [COLOR](qa-cases.md#color) | 色彩与编码设备 | 保留可确认的 HDR10 或 HLG，也可选择兼容 SDR 映射到 BT.709。 | 保留 HDR 转码需 10 位 4:2:0、BT.2020 与范围标签。动态 HDR 或色彩不明时限制转码。区分标签检查和真机观感。 | [core/src/clip/encode.rs](../core/src/clip/encode.rs)、[core/src/clip.rs](../core/src/clip.rs)、[app/Preferences.qml](../app/Preferences.qml) | SMART, SHOT, OUT |
+| [OUT](qa-cases.md#out) | 容器与质量偏好 | 设置可选 MP4、MKV、WebM。首次默认 MP4、软件高质量，保存到 Clips。F4 不受容器选择影响。 | 按实际流选直拷、只转音频或全转。硬件优先仅适用 MP4、MKV，试编码或校验失败再用软件。 | [app/Preferences.qml](../app/Preferences.qml)、[core/src/clip.rs](../core/src/clip.rs)、[core/src/clip/encode.rs](../core/src/clip/encode.rs)、[core/src/task.rs](../core/src/task.rs) | FMT, COLOR, TRACK, JOB |
+| [TRACK](qa-cases.md#track) | 音轨与字幕 | FFprobe 识别主画面和内嵌音轨。默认沿用播放画面和一条音轨，手动模式可选音轨。 | 忽略封面。找不到当前轨道时优先默认轨，音频再考虑中文。无声不补轨，字幕不写入片段。需全部原始流用 F4。 | [core/src/clip.rs](../core/src/clip.rs)、[core/src/task.rs](../core/src/task.rs)、[app/Main.qml](../app/Main.qml) | OUT, RANGE, JOB |
+| [COLOR](qa-cases.md#color) | 色彩与编码设备 | 保留可确认的 HDR10 或 HLG，也可选择兼容 SDR 映射到 BT.709。 | 保留 HDR 转码需 10 位 4:2:0、BT.2020 与范围标签。自动模式遇到 WebM 转码、保留失败或可识别的动态 HDR 兼容层时尝试转 SDR。区分标签检查和真机观感。 | [core/src/clip/encode.rs](../core/src/clip/encode.rs)、[core/src/clip.rs](../core/src/clip.rs)、[app/Preferences.qml](../app/Preferences.qml) | SMART, SHOT, OUT |
 | [SAFE](qa-cases.md#safe) | 复制与文件安全 | F4 按字节复制。目录输出保留相对层级，临时输出放目标根目录。剪辑按实际区间命名。 | 源只读，执行时复核身份。同目录临时文件，成功后防覆盖提交。同名加 -2 等后缀。失败或取消不得发布残片。 | [core/src/task.rs](../core/src/task.rs)、[core/src/clip.rs](../core/src/clip.rs) | QUICK, RANGE, JOB, DATA |
 | [JOB](qa-cases.md#job) | 后台队列与任务面板 | T 查看进度、方式和结果。可取消、重试、换目录重试、清记录。关闭可等待、取消退出或返回。 | 提交时锁定源、区间、目标和导出选项。串行处理，待用户选择的任务不阻塞下一项。中断恢复只提示目录任务。 | [bridge/src/lib.rs](../bridge/src/lib.rs)、[app/Tasks.qml](../app/Tasks.qml)、[app/Main.qml](../app/Main.qml)、[core/src/history.rs](../core/src/history.rs) | DATA, QUICK, OUT, SAFE |
 | [FMT](qa-cases.md#fmt) | 输入格式覆盖 | 目录识别扩展名，显式导入还检查文件头，G 与 F5 依据实际流和时间戳决策。 | 发现、播放、快剪、精剪分开判断。每个容器和编码组合需要各自的成品证据。 | [core/src/library.rs](../core/src/library.rs)、[core/src/clip.rs](../core/src/clip.rs)、[core/tests/formats.rs](../core/tests/formats.rs) | LIB, QUICK, RANGE, OUT |
@@ -50,7 +50,19 @@
 | MKV | H.264、HEVC、VP8、VP9、AV1 | H.264 或 HEVC，medium，CRF 16 | 快剪可保留 AAC、Opus、Vorbis、FLAC、AC-3、E-AC-3、MP3 及部分 PCM，其他转 AAC |
 | WebM | VP8、VP9、AV1 | VP9，CRF 20，目标码率 0 | 快剪可保留 Opus 或 Vorbis，其他转 Opus |
 
-直拷还受时间戳、独立关键帧、容器和导出偏好限制。精剪有声音时连续编码一条音轨，转码音频采用双声道 AAC 256 kb/s 或 Opus 192 kb/s。普通 8 位 SDR 通常使用 H.264，HEVC 源或支持的 10 位源优先 HEVC。转码有损。优先保留原编码并不保证耗时更短。
+直拷还受时间戳、独立关键帧、容器和导出偏好限制。精剪有声音时连续编码一条音轨。转码使用 48 kHz，双声道 AAC-LC 256 kb/s 或 Opus 192 kb/s，多声道优先保留。普通 8 位 SDR 通常使用 H.264，HEVC 源或支持的 10 位源优先 HEVC。转码有损。优先保留原编码并不保证耗时更短。
+
+### 自动重试和停止条件
+
+| 场景 | 默认动作 | 验证重点 |
+| --- | --- | --- |
+| 轨道与目录 | 提交时冻结当前视频和内嵌音轨。没有历史目录时在程序旁首次创建 Clips。 | TRACK-04 至 TRACK-06、PKG-03 |
+| 直拷或拼接失败 | 优先保留视频并转音频，失败后按原请求尝试智能剪辑和全段软件转码。F5 不向外扩。 | QUICK-08、OUT-05、SMART-01 |
+| 编码、色彩或时间戳异常 | 依次按适用条件尝试降至立体声、兼容 SDR、容错解码和音频重采样。最多再试两条音轨。 | TRACK-06、COLOR-02、OUT-05 |
+| 启用抢救片段 | MP4 可改存 MKV。单视频且选区不超过 30 秒时，空间允许可用独立 libmpv 进程解码到临时 FFV1，复用原音轨。最后才尝试无声导出。 | OUT-05、OUT-06、JOB-08 |
+| 停止 | 取消、源变化、读写或空间错误不继续转码。无法核实区间或色彩时拒绝相应路径。手动确认仅执行明确的轨道、格式和选择。 | SAFE-03 至 SAFE-06、TRACK-02 |
+
+[重试实现](../core/src/clip/recovery.rs)复用同一份临时输出，按路径检查音视频参数、帧时间、时长和可解码性。只有完成检查后才无覆盖保存。[独立解码](../app/decode.cpp)使用随包动态库，不读取预览窗口，不录制桌面。F4 始终只复制原片。
 
 ## 点检记录
 

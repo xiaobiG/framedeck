@@ -79,6 +79,7 @@ pub enum Outcome {
 #[derive(Debug, Clone)]
 pub enum Stage {
     Method(String),
+    Notice(String),
     Probing,
     Range(Range, Range),
     Writing(i32),
@@ -173,10 +174,17 @@ pub struct Job {
     pub smart: bool,
     #[serde(default)]
     pub output: Output,
-    // Set only after the user has chosen one embedded audio stream and
-    // acknowledged omitted tracks. Use the absolute ffprobe stream index.
+    // Absolute ffprobe indices frozen when the shortcut was pressed. In
+    // automatic mode these are preferences, in manual mode track is binding.
     #[serde(default)]
     pub track: Option<i32>,
+    #[serde(default)]
+    pub video: Option<i32>,
+    // Older journal entries retain their explicit S5 choices.
+    #[serde(default)]
+    pub automatic: bool,
+    #[serde(default)]
+    pub rescue: bool,
     identity: Identity,
 }
 
@@ -211,6 +219,9 @@ impl Job {
             smart: true,
             output: Output::default(),
             track: None,
+            video: None,
+            automatic: true,
+            rescue: true,
             mode: if copy { Mode::Copy } else { Mode::Quick },
             identity,
         };
@@ -438,7 +449,7 @@ fn check_space(need: u64, free: Option<u64>) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn available(folder: &Path) -> Option<u64> {
+pub(crate) fn available(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path: Vec<_> = folder
@@ -461,7 +472,7 @@ fn available(folder: &Path) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-fn available(_: &Path) -> Option<u64> {
+pub(crate) fn available(_: &Path) -> Option<u64> {
     None
 }
 

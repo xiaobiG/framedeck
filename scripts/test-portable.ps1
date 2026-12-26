@@ -1,6 +1,6 @@
 # Standalone acceptance test. Use only a trusted local FrameDeck archive.
 # Compatible with Windows PowerShell 5.1 and pwsh. No SDK, Python or system FFmpeg needed.
-param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.5.0-win64-portable.zip", [switch]$WebmSource)
+param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.6.0-win64-portable.zip", [switch]$WebmSource)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = (Resolve-Path -LiteralPath $Archive).Path
@@ -30,38 +30,25 @@ Test-PackageFiles
 $unexpected = @(Get-ChildItem -LiteralPath $pkg -Recurse -File | Where-Object { $_.Name -match 'Qt6Test|qmldbg_|\.sqlite3|\.ini$|\.log$|\.part$|\.pdb$|\.(mp4|mkv|webm)$' })
 Assert-FrameDeckTest (!$unexpected.Count -and !(Test-Path -LiteralPath "$pkg/Data")) 'No sessions, debug tools or user files'
 $sampleDir = Join-Path $pkg ('Sample ' + [char]0x89c6 + [char]0x9891)
-New-Item -ItemType Directory -Path $sampleDir,"$pkg/Result" | Out-Null
+New-Item -ItemType Directory -Path $sampleDir | Out-Null
 $sampleName = if ($WebmSource) { 'sample.webm' } else { 'sample.mp4' }
 $encoding = if ($WebmSource) {
     @('-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=16','-c:v','libvpx-vp9','-deadline','realtime','-cpu-used','8','-g','48','-c:a','libopus')
 } else {
-    @('-c:v','libx264','-preset','veryfast','-g','48','-sc_threshold','0','-an')
+    @('-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=16',
+      '-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=16',
+      '-map','0:v','-map','1:a','-map','2:a','-disposition:a:0','0','-disposition:a:1','default',
+      '-c:v','libx264','-preset','veryfast','-g','384','-sc_threshold','0','-c:a','aac')
 }
 & "$pkg/Tools/ffmpeg.exe" -nostdin -v error -f lavfi -i 'testsrc2=size=480x270:rate=24:duration=16' @encoding -n "$sampleDir/$sampleName"
 Assert-FrameDeckTest ($LASTEXITCODE -eq 0) 'Local FFmpeg generates fixture'
 $sampleHash = (Get-FileHash -LiteralPath "$sampleDir/$sampleName").Hash
-# Native Windows SQLite edits only the disposable copy, while FrameDeck is closed.
-# This preselects the test output dir instead of driving a system file picker.
+# Leave all settings untouched to exercise the default Clips directory.
 if (!('FrameDeckAcceptance' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;
-using System.Text;
 using System.Runtime.InteropServices;
 public static class FrameDeckAcceptance {
-    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)]
-    static extern int sqlite3_open16([MarshalAs(UnmanagedType.LPWStr)] string path, out IntPtr db);
-    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)]
-    static extern int sqlite3_exec(IntPtr db, byte[] sql, IntPtr cb, IntPtr context, IntPtr error);
-    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)]
-    static extern int sqlite3_close(IntPtr db);
-    public static void SetTestOutput(string path) {
-        IntPtr db;
-        if (sqlite3_open16(path,out db) != 0) throw new Exception("Open fixture DB");
-        try {
-            var sql = Encoding.UTF8.GetBytes("UPDATE settings SET output='@app/Result' WHERE id=1;\0");
-            if (sqlite3_exec(db,sql,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero)!=0) throw new Exception("Update fixture DB");
-        } finally { sqlite3_close(db); }
-    }
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int msg, int key, int flags);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -136,7 +123,7 @@ try {
     } finally { Close-TestWindow $second }
 } finally { Close-TestWindow $first }
 Assert-FrameDeckTest ((Test-Path -LiteralPath "$pkg/Data/library.sqlite3") -and (Test-Path -LiteralPath "$pkg/Data/preferences.ini") -and !(Test-Path -LiteralPath "$pkg/Data/.session.lock")) 'Created settings and SQLite next to EXE, lock released'
-[FrameDeckAcceptance]::SetTestOutput("$pkg/Data/library.sqlite3")
+Assert-FrameDeckTest (!(Test-Path -LiteralPath "$pkg/Clips")) "Clips is created only on first export"
 $renamed = Join-Path $unzip ('Move ' + [char]0x8fc1 + [char]0x79fb)
 [IO.Directory]::Move($pkg,$renamed)
 $pkg = $renamed
@@ -152,7 +139,8 @@ try {
     $deadline = [datetime]::UtcNow.AddSeconds(22)
     do {
         Start-Sleep -Milliseconds 350
-        $clips = @(Get-ChildItem -LiteralPath "$pkg/Result" -Filter '*.mp4')
+        $clips = @()
+        if (Test-Path -LiteralPath "$pkg/Clips") { $clips = @(Get-ChildItem -LiteralPath "$pkg/Clips" -Filter '*.mp4') }
     } until ($clips.Count -eq 2 -or [datetime]::UtcNow -ge $deadline)
     if ($clips.Count -ne 2 -and $lostFocus) { throw 'Test window lost focus. Repeat on an unlocked interactive desktop.' }
     if ($clips.Count -ne 2) { throw "Expected G and F5 exports after sending four shortcuts, found $($clips.Count)" }
@@ -163,12 +151,12 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Unreadable exported clip' }
         & "$pkg/Tools/ffmpeg.exe" -v error -nostdin -xerror -i $clip.FullName -f null -
         if ($LASTEXITCODE -ne 0) { throw 'Undecodable exported clip' }
-        if ($WebmSource) {
-            $codecs = & "$pkg/Tools/ffprobe.exe" -v error -show_entries stream=codec_name -of csv=p=0 $clip.FullName
-            Assert-FrameDeckTest (($codecs -join ',') -eq 'h264,aac') "WebM to MP4 $codecs"
-        }
+        $codecs = & "$pkg/Tools/ffprobe.exe" -v error -show_entries stream=codec_name -of csv=p=0 $clip.FullName
+        $scenario = if ($WebmSource) { 'WebM to MP4' } else { 'Two tracks to MP4' }
+        Assert-FrameDeckTest (($codecs -join ',') -eq 'h264,aac') "$scenario $codecs"
         $durations += [double]$duration
     }
+    if (!$WebmSource) { Assert-FrameDeckTest (($durations | Measure-Object -Maximum).Maximum -le 5.1) 'Long GOP exports only the requested interval' }
     Assert-FrameDeckTest (($durations | Measure-Object -Minimum).Minimum -lt 2 -and ($durations | Measure-Object -Maximum).Maximum -ge 3) "Decoded both outputs ($durations seconds)"
 } finally { Close-TestWindow $moved }
 
@@ -194,11 +182,11 @@ try {
             throw 'Missing tool test lost focus. Repeat on an unlocked interactive desktop.'
         }
         Start-Sleep -Milliseconds 1500
-        Assert-FrameDeckTest (@(Get-ChildItem -LiteralPath "$pkg/Result" -Filter '*.mp4').Count -eq 2) 'Incomplete bundle did not silently export'
+        Assert-FrameDeckTest (@(Get-ChildItem -LiteralPath "$pkg/Clips" -Filter '*.mp4').Count -eq 2) 'Incomplete bundle did not silently export'
     } finally { Close-TestWindow $missing }
 } finally { [IO.File]::Move("$probe.disabled",$probe) }
 Assert-FrameDeckTest ($sampleHash -eq (Get-FileHash -LiteralPath "$sampleDir/$sampleName").Hash) 'Source unchanged'
-Assert-FrameDeckTest (!(Get-ChildItem -LiteralPath "$pkg/Result" -Force | Where-Object { $_.Name -match '\.part$|^\.framedeck-' })) 'No residual export work files'
+Assert-FrameDeckTest (!(Get-ChildItem -LiteralPath "$pkg/Clips" -Force | Where-Object { $_.Name -match '\.part$|^\.framedeck-' })) 'No residual export work files'
 Assert-FrameDeckTest ($before -eq (Get-UserState)) 'FrameDeck AppData files unchanged'
 Test-PackageFiles
 Write-Output "PASS ZIP acceptance $hash"

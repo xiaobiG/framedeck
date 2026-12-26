@@ -12,8 +12,14 @@ Popup {
     padding: 16
     property alias options: prefs
     signal openData()
+    signal pickFolder()
+    required property string destination
+    property bool advanced: false
+    onClosed: advanced = false
     QtObject {
         id: prefs
+        property bool automatic: true
+        property bool rescue: true
         property bool zones: true
         property bool introduced: false
         property bool png: false
@@ -33,7 +39,7 @@ Popup {
     Component.onCompleted: {
         if (!persistentData) return
         const store = settingsFactory.createObject(menu)
-        for (const key of ["zones", "introduced", "png", "sdr", "hardware", "smart", "output", "dockX", "dockY"]) {
+        for (const key of ["automatic", "rescue", "zones", "introduced", "png", "sdr", "hardware", "smart", "output", "dockX", "dockY"]) {
             const value = store.value(key, prefs[key])
             if (typeof prefs[key] === "boolean") prefs[key] = value === true || value === "true"
             else if (key === "output") prefs.output = [0, 1, 2].includes(Number(value)) ? Number(value) : 0
@@ -75,13 +81,12 @@ Popup {
                 }
             }
         }
-        Option { label: "画面操作"; key: "zones"; off: "单击播放"; on: "网页四区" }
+        Option { label: "画面操作"; key: "zones"; off: "单击播放"; on: "网页四区"; visible: !menu.advanced }
         Text {
             text: prefs.zones ? "左右换片，中左上下定位，中右微调 ±2 秒。\n中间右键截图，右侧右键播放或暂停。" : "单击画面播放或暂停，按 S 截图。"
-            color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3
+            color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3; visible: !menu.advanced
         }
-        Option { label: "截图   S"; key: "png"; off: "JPG"; on: "PNG" }
-        Text { text: "同时复制 PNG。HDR 截图映射为 SDR。"; color: "#a5a9b7"; font.pixelSize: 13 }
+        Option { label: "截图   S"; key: "png"; off: "JPG"; on: "PNG"; visible: !menu.advanced }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#393c47" }
         RowLayout {
             Layout.fillWidth: true
@@ -98,15 +103,41 @@ Popup {
                 }
             }
         }
-        Option { label: "色彩"; key: "sdr"; off: "保留原色彩"; on: "兼容 SDR" }
-        Option { label: "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑" }
-        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: prefs.output !== 2 }
+        Option { label: "剪辑策略"; key: "automatic"; off: "手动确认"; on: "自动处理" }
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                text: "保存到   " + menu.destination; textFormat: Text.PlainText
+                color: "#c1c6d5"; font.pixelSize: 13; elide: Text.ElideMiddle; Layout.fillWidth: true
+            }
+            DeckButton { text: "更改目录"; quiet: true; onClicked: menu.pickFolder() }
+        }
         Text {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; visible: !menu.advanced
+            text: (prefs.automatic ? "沿用播放音轨，长关键帧自动转码。" +
+                       (prefs.sdr || prefs.output === 2 ? "HDR 转码映射为 SDR。" : "优先保留 HDR。") :
+                   "多音轨、字幕或长关键帧会提示确认。") +
+                  "\n" + (prefs.output === 2 ? "WebM 转码使用 VP9 和 Opus。" :
+                           prefs.hardware ? "硬件优先，失败后用软件编码。" : "软件高质量转码，音频使用 AAC。") +
+                  "F4 复制原文件。"
+            color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3
+        }
+        DeckButton {
+            objectName: "advanced"
+            text: menu.advanced ? "收起高级设置" : "高级设置"
+            quiet: true
+            onClicked: menu.advanced = !menu.advanced
+        }
+        Option { label: "色彩"; key: "sdr"; off: "优先保留"; on: "兼容 SDR"; visible: menu.advanced }
+        Option { label: "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑"; visible: menu.advanced }
+        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: menu.advanced && prefs.output !== 2 }
+        Option { label: "最后尝试"; key: "rescue"; off: "严格输出"; on: "抢救片段"; visible: menu.advanced && prefs.automatic }
+        Text {
+            visible: menu.advanced
             Layout.fillWidth: true; wrapMode: Text.Wrap
-            text: (prefs.output === 2 ? "WebM 转码使用 VP9 和 Opus，耗时较长。" :
-                  (prefs.sdr ? "转码使用 H.264 和 AAC。" : "转码使用 H.264 或 H.265 和 AAC。")) +
-                  (prefs.sdr ? "HDR 映射到 BT.709。" : prefs.output === 2 ? "HDR 转码请选兼容 SDR。" : "保留支持的 HDR。") +
-                  "\nG 优先直拷，F4 始终复制原文件。"
+            text: !prefs.automatic ? "手动模式保留所选音轨和格式，HDR 转 WebM 请选择兼容 SDR。" :
+                  prefs.rescue ? "常规导出失败时，允许 MP4 改存 MKV、播放器解码或仅保存画面。结果会在任务中标明。" :
+                                 "只保存指定格式。源文件有声音时，禁止无声输出。"
             color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3
         }
     }

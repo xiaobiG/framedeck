@@ -359,13 +359,20 @@ fn hdr_output_contract_per_container() {
     let mut job = Job::capture_range(source, None, 0.2, 1.2).unwrap();
     job.destination(d.path().into()).unwrap();
     job.output = Output::Webm;
+    job.automatic = false;
     assert!(job.run().unwrap_err().contains("兼容 SDR"));
+    job.automatic = true;
+    let automatic = job.run().unwrap();
     job.output = Output::Mkv;
     let mkv = job.run().unwrap();
     job.output = Output::Webm;
     job.compatible_sdr = true;
     let webm = job.run().unwrap();
-    for (file, codec, transfer) in [(mkv, "hevc", "smpte2084"), (webm, "vp9", "bt709")] {
+    for (file, codec, transfer) in [
+        (mkv, "hevc", "smpte2084"),
+        (webm, "vp9", "bt709"),
+        (automatic, "vp9", "bt709"),
+    ] {
         let out = Command::new("ffprobe")
             .args(["-v", "error", "-show_streams", "-of", "json"])
             .arg(file)

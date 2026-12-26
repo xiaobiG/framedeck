@@ -52,7 +52,7 @@ foreach ($file in 'FrameDeck.exe','MpvQt.dll','libmpv-2.dll','msvcp140.dll','vcr
 }
 $manifest = foreach ($file in Get-ChildItem -LiteralPath $dest -Recurse -File | Sort-Object FullName) {
     $name = [IO.Path]::GetRelativePath($dest, $file.FullName).Replace('\','/')
-    if ($name -match '(^Data/|Qt6Test|qmldbg_|\.pdb$|\.sqlite3|\.ini$|\.log$|\.mp4$|\.part$)') { throw "Unexpected $name" }
+    if ($name -match '(^Data/|^Clips/|Qt6Test|qmldbg_|\.pdb$|\.sqlite3|\.ini$|\.log$|\.mp4$|\.part$)') { throw "Unexpected $name" }
     "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $name"
 }
 $manifest | Set-Content -Encoding ascii -LiteralPath "$dest/files.sha256"

@@ -1,6 +1,7 @@
 #include "player.h"
 #include <QDesktopServices>
 #include <QDir>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QTimer>
 #include <cmath>
@@ -258,14 +259,24 @@ void Player::toggleMute() {
     command({"cycle", "mute"});
 }
 
+bool Player::prepareClips() {
+    const QDir app(QCoreApplication::applicationDirPath());
+    const QFileInfo info(app.filePath("Clips"));
+    return (info.exists() || app.mkdir("Clips")) &&
+        !info.isSymLink() && !info.isJunction() && QFileInfo(info.absoluteFilePath()).isDir();
+}
+
 QVariantMap Player::exportTracks() {
     QVariantList audio;
-    int subtitles = 0, videos = 0, selected = 0;
+    int subtitles = 0, videos = 0, selected = -1, videoStream = -1;
     for (const auto &item : getProperty("track-list").toList()) {
         const auto track = item.toMap();
         if (track.value("external").toBool()) continue;
         const auto type = track.value("type").toString();
-        if (type == "video" && !track.value("albumart").toBool()) ++videos;
+        if (type == "video" && !track.value("albumart").toBool()) {
+            ++videos;
+            if (track.value("selected").toBool()) videoStream = track.value("ff-index", -1).toInt();
+        }
         if (type == "sub") ++subtitles;
         if (type != "audio") continue;
         if (track.value("selected").toBool()) selected = audio.size();
@@ -276,12 +287,10 @@ QVariantMap Player::exportTracks() {
         }
         audio << QVariantMap{{"label", label.join(" · ")}, {"stream", track.value("ff-index", -2)}};
     }
-    return {{"audio",audio},{"selected",selected},{"subtitles",subtitles},{"videos",videos}};
+    return {{"audio",audio},{"selected",selected},{"subtitles",subtitles},{"videos",videos},{"videoStream",videoStream}};
 }
 
 QString Player::checkPrecision() {
-    if (exportTracks().value("videos").toInt() > 1)
-        return "多视频轨无法确定画面，请按 F4 复制原文件";
     const auto gamma = getProperty("video-params/gamma").toString();
     if (gamma == "st428") return "暂不支持影院 HDR 转换";
     return {};

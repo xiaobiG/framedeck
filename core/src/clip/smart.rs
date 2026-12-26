@@ -456,7 +456,8 @@ impl Export {
             ff.args(["-tag:v", "avc3"]);
         }
         run(
-            ff.args(["-f", "mp4", "-y"]).arg(path),
+            ff.args(["-movflags", "+faststart", "-f", "mp4", "-y"])
+                .arg(path),
             "智能剪辑封装失败",
             None,
             cx,

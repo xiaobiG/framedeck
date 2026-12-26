@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(FrameDeck VERSION 0.5.0 LANGUAGES CXX)
+project(FrameDeck VERSION 0.6.0 LANGUAGES CXX)
 # Some MSVC/CMake combinations read UTF-8 /showIncludes as GBK. With an
 # incorrect prefix Ninja silently reuses stale objects after header changes.
 if(MSVC AND CMAKE_CL_SHOWINCLUDES_PREFIX MATCHES "^娉ㄦ剰:")
@@ -24,7 +24,7 @@ cxx_qt_import_crate(
     QT_MODULES Qt::Core
 )
 
-qt_add_executable(FrameDeck WIN32 app/main.cpp app/frame.cpp app/player.cpp app/player.h)
+qt_add_executable(FrameDeck WIN32 app/main.cpp app/decode.cpp app/frame.cpp app/player.cpp app/player.h)
 target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(FrameDeck PRIVATE $<$<CONFIG:Release>:QT_NO_MESSAGELOGCONTEXT>)
 if(WIN32)

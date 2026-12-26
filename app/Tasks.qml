@@ -98,7 +98,7 @@ Rectangle {
                         Rectangle { height: parent.height; radius: 2; width: parent.width * card.job.pct / 100; color: "#ff896f" }
                     }
                     Text {
-                        visible: !!card.job.request
+                        visible: !!card.job.request && (card.details || card.job.decision || !card.job.actual)
                         text: "请求    " + card.job.request
                         color: "#c1c6d5"; font.pixelSize: 12
                     }
@@ -110,8 +110,14 @@ Rectangle {
                     Text {
                         objectName: "jobMethod_" + card.job.taskId
                         Layout.fillWidth: true; visible: !!card.job.method
-                        text: card.job.method; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: card.details ? card.job.method : card.job.method.split("\n")[0]; wrapMode: Text.Wrap; textFormat: Text.PlainText
                         color: "#8ae5d7"; font.pixelSize: 12
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: !!card.job.notice && card.job.done
+                        text: card.job.notice; color: "#ffc486"; font.pixelSize: 13
+                        wrapMode: Text.Wrap; textFormat: Text.PlainText
                     }
                     Text {
                         Layout.fillWidth: true

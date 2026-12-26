@@ -8,12 +8,13 @@ pub(super) const HDR_FILTER: &str = concat!(
     "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,",
     "tonemap=tonemap=mobius:desat=2,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,",
     "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,",
-    "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL"
+    "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,",
+    "sidedata=mode=delete:type=DYNAMIC_HDR_PLUS"
 );
 const DYNAMIC: &str = "检测到动态 HDR 元数据，精剪无法保证保真，请按 F4 复制原文件";
 const METADATA: &str = "HDR 静态元数据缺失或变化，无法保证色彩一致";
 
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Metadata {
     mastering: Option<String>,
     light: Option<String>,
@@ -31,6 +32,16 @@ fn rational(v: &Value, factor: u64) -> Result<u64> {
         return Err(METADATA.into());
     }
     Ok(n / d)
+}
+
+fn hdr10_plus(item: &Value) -> bool {
+    let kind = item["side_data_type"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ["hdr10+", "smpte2094-40", "smpte 2094-40"]
+        .iter()
+        .any(|key| kind.contains(key))
 }
 
 fn dynamic(kind: &str) -> bool {
@@ -95,7 +106,15 @@ impl Metadata {
 
     // Only decode the requested region. Short overlapping windows bound the
     // ffprobe reply even when the stream repeats mastering SEI on every frame.
-    fn scan(path: &Path, range: Range, cx: &Context) -> Result<Self> {
+    fn scan(
+        path: &Path,
+        video: i32,
+        range: Range,
+        allow_mapping: bool,
+        compatible_base: bool,
+        cx: &Context,
+    ) -> Result<(Self, bool)> {
+        let mut mapping = false;
         let mut result = Self::default();
         let mut a = range.start;
         let mut observed = false;
@@ -106,7 +125,7 @@ impl Metadata {
                 path,
                 &[
                     "-select_streams",
-                    "V:0",
+                    &video.to_string(),
                     "-read_intervals",
                     &interval,
                     "-show_frames",
@@ -124,7 +143,14 @@ impl Metadata {
                 observed = true;
                 if let Some(items) = frame["side_data_list"].as_array() {
                     for item in items {
-                        result.read(item)?;
+                        if let Err(e) = result.read(item) {
+                            if !allow_mapping
+                                || (e == DYNAMIC && !compatible_base && !hdr10_plus(item))
+                            {
+                                return Err(e);
+                            }
+                            mapping = true;
+                        }
                     }
                 }
             }
@@ -133,10 +159,11 @@ impl Metadata {
         if !observed {
             return Err("选区没有可验证色彩的视频帧".into());
         }
-        Ok(result)
+        Ok((result, mapping))
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Format {
     pub hevc: bool,
     output: Output,
@@ -170,14 +197,40 @@ impl Format {
             input.color_transfer.as_deref(),
             Some("smpte2084" | "arib-std-b67")
         );
-        for item in &input.side_data_list {
-            Metadata::default().read(item)?;
-        }
-        if matches!(
+        let dv_tag = matches!(
             input.codec_tag_string.as_deref(),
             Some("dvhe" | "dvh1" | "dva1" | "dvav")
-        ) {
+        );
+        let dv = input
+            .side_data_list
+            .iter()
+            .find(|item| item.get("dv_profile").is_some());
+        // Only Dolby Vision profiles with an explicitly compatible PQ/HLG
+        // base layer can be decoded independently of the enhancement layer.
+        let compatible_base = dv.is_some_and(|d| {
+            d["bl_present_flag"] == 1
+                && matches!(
+                    (
+                        d["dv_profile"].as_u64(),
+                        d["dv_bl_signal_compatibility_id"].as_u64(),
+                        input.color_transfer.as_deref()
+                    ),
+                    (Some(7 | 8), Some(1 | 6), Some("smpte2084"))
+                        | (Some(8), Some(4), Some("arib-std-b67"))
+                )
+        });
+        if (dv_tag || dv.is_some()) && !(job.automatic && compatible_base) {
             return Err(DYNAMIC.into());
+        }
+        let mut map_required = compatible_base;
+        for item in &input.side_data_list {
+            if let Err(e) = Metadata::default().read(item) {
+                if !job.automatic || !hdr || (e == DYNAMIC && !compatible_base && !hdr10_plus(item))
+                {
+                    return Err(e);
+                }
+                map_required = true;
+            }
         }
         if hdr
             && !(input.pix_fmt.as_deref() == Some("yuv420p10le")
@@ -195,22 +248,29 @@ impl Format {
                 "无法确认 SDR / HDR 或像素格式，10 位视频需标明传递函数，可按 F4 复制原文件".into(),
             );
         }
-        let metadata = if hevc || ten {
+        let (metadata, mapping) = if hevc || ten {
             Metadata::scan(
                 &job.source,
+                input.index,
                 Range {
                     start: range.start + media.origin,
                     end: range.end + media.origin,
                 },
+                job.automatic && hdr,
+                compatible_base,
                 cx,
             )?
         } else {
-            Metadata::default()
+            (Metadata::default(), false)
         };
         if !hdr && metadata != Metadata::default() {
             return Err(METADATA.into());
         }
-        let tone_map = hdr && job.compatible_sdr;
+        let tone_map = hdr
+            && (job.compatible_sdr
+                || map_required
+                || mapping
+                || (job.automatic && job.output == Output::Webm));
         if hdr && !tone_map && job.output == Output::Webm {
             return Err("WebM 转码无法验证 HDR 元数据，请选择 MP4、MKV 或兼容 SDR".into());
         }
@@ -221,8 +281,8 @@ impl Format {
         };
         Ok(Self {
             output: job.output,
-            hevc: (hevc || ten) && !job.compatible_sdr && job.output != Output::Webm,
-            ten: ten && !job.compatible_sdr,
+            hevc: (hevc || ten) && !tone_map && !job.compatible_sdr && job.output != Output::Webm,
+            ten: ten && !tone_map && !job.compatible_sdr,
             hdr: hdr && !tone_map,
             tone_map,
             color,
@@ -387,7 +447,7 @@ impl Format {
 
     // Probe the actual source format and dimensions, including the tone mapping
     // filter. Merely listing an encoder doesn't prove its driver supports this job.
-    fn hardware(&self, job: &Job, path: &Path, cx: &Context) -> Result<Option<String>> {
+    fn hardware(&self, job: &Job, video: i32, path: &Path, cx: &Context) -> Result<Option<String>> {
         if self.ten && !self.hevc {
             return Ok(None);
         }
@@ -397,7 +457,7 @@ impl Format {
             let mut ff = tool("ffmpeg");
             ff.args(["-nostdin", "-xerror", "-ss", &seconds(job.at), "-i"])
                 .arg(&job.source)
-                .args(["-map", "0:V:0", "-frames:v", "4"]);
+                .args(["-map", &format!("0:{video}"), "-frames:v", "4"]);
             self.args(&mut ff, &encoder, true);
             let result = run(
                 ff.args(["-f", self.output.muxer(), "-y"]).arg(path),
@@ -456,7 +516,12 @@ impl Export {
     ) -> Result<PathBuf> {
         let mut reason = String::new();
         let mut splice_failed = false;
-        if job.smart && self.media.iso && job.output == Output::Mp4 && job.mode != Mode::Short {
+        if job.smart
+            && !self.media.multi_video
+            && self.media.iso
+            && job.output == Output::Mp4
+            && job.mode != Mode::Short
+        {
             match self.splice_plan(job, format, cx) {
                 Ok(plan) => {
                     let copied = plan.copied();
@@ -499,7 +564,7 @@ impl Export {
                 "{} · 检测硬件编码器",
                 format.label()
             )));
-            if let Some(encoder) = format.hardware(job, path, cx)? {
+            if let Some(encoder) = format.hardware(job, self.media.video.index, path, cx)? {
                 match self.encode_all(job, path, format, &encoder, &reason, cx) {
                     Ok(file) => return Ok(file),
                     Err(e) => {

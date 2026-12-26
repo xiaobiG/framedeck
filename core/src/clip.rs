@@ -1,5 +1,6 @@
 //! Stream-based local clip planning. All ranges are half-open µs.
 mod encode;
+mod recovery;
 mod smart;
 
 pub use crate::task::Job;
@@ -18,6 +19,7 @@ struct Stream {
     #[serde(default)]
     tags: serde_json::Value,
     channels: Option<u32>,
+    sample_rate: Option<String>,
     profile: Option<String>,
     codec_tag_string: Option<String>,
     level: Option<i32>,
@@ -62,6 +64,8 @@ struct Media {
     program_stream: bool,
     transport_stream: bool,
     sound: Option<Stream>,
+    alternates: Vec<Stream>,
+    multi_video: bool,
     audio_duration: Option<i64>,
     can_encode: bool,
 }
@@ -78,6 +82,7 @@ struct Packets {
     packets: Vec<Packet>,
 }
 
+#[derive(Clone)]
 struct Selection {
     range: Range,
     packets: Vec<(i64, u64)>,
@@ -88,6 +93,7 @@ pub(crate) enum Plan {
     Write(Box<Export>),
 }
 
+#[derive(Clone)]
 pub(crate) struct Export {
     media: Media,
     format: Option<encode::Format>,
@@ -95,6 +101,9 @@ pub(crate) struct Export {
     frame_pts: Vec<i64>,
     request: Range,
     copy_audio: bool,
+    repair: bool,
+    stereo: bool,
+    decoded: Option<PathBuf>,
 }
 
 fn micros(text: &str) -> Result<i64> {
@@ -137,44 +146,71 @@ fn track_end(stream: &Stream) -> Option<i64> {
     Some((h * 3600 + m * 60) * SECOND + micros(hms.next()?).ok()?)
 }
 
-fn inspect_tracks(path: &Path, track: Option<i32>, cx: &Context) -> Result<Media> {
+fn inspect_tracks(path: &Path, job: Option<&Job>, cx: &Context) -> Result<Media> {
     let meta: Streams = probe(
         path,
         &[
             "-show_entries",
-            "format=format_name,duration,start_time:stream=index,channels,codec_type,codec_name,duration,start_time,color_transfer,pix_fmt,profile,level,width,height,has_b_frames,time_base,color_range,color_space,color_primaries,sample_aspect_ratio,codec_tag_string:stream_disposition=attached_pic:stream_tags=DURATION:stream_side_data",
+            "format=format_name,duration,start_time:stream=index,channels,sample_rate,codec_type,codec_name,duration,start_time,color_transfer,pix_fmt,profile,level,width,height,has_b_frames,time_base,color_range,color_space,color_primaries,sample_aspect_ratio,codec_tag_string:stream_disposition=attached_pic,default:stream_tags=DURATION,language:stream_side_data",
         ],
         cx,
     )?;
     let origin = micros(meta.format.start_time.as_deref().unwrap_or("0"))?;
-    let mut videos = meta
+    let automatic = job.is_some_and(|j| j.automatic);
+    let selected = job.and_then(|j| j.video);
+    let mut videos: Vec<_> = meta
         .streams
         .iter()
-        .filter(|s| s.codec_type == "video" && s.disposition["attached_pic"] != 1);
-    let video = videos.next().ok_or("未找到可剪辑的视频轨")?;
-    if videos.next().is_some() {
-        return Err("检测到多条视频轨，无法确定画面，请按 F4 复制原文件".into());
+        .filter(|s| s.codec_type == "video" && s.disposition["attached_pic"] != 1)
+        .collect();
+    let multi_video = videos.len() > 1;
+    if multi_video && job.is_none() {
+        return Err("导出包含多条视频轨".into());
     }
-    let mut audio = meta.streams.iter().filter(|s| s.codec_type == "audio");
-    let sound = if let Some(index) = track {
-        if index == -1 && audio.clone().next().is_none() {
+    videos.sort_by_key(|s| (Some(s.index) != selected, s.disposition["default"] != 1));
+    let video = *videos.first().ok_or("未找到可剪辑的视频轨")?;
+    let track = job.and_then(|j| j.track);
+    let mut audio: Vec<_> = meta
+        .streams
+        .iter()
+        .filter(|s| s.codec_type == "audio")
+        .collect();
+    let sound = if automatic {
+        audio.sort_by_key(|s| {
+            let language = s.tags["language"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            (
+                Some(s.index) != track,
+                s.disposition["default"] != 1,
+                !matches!(
+                    language.split('-').next(),
+                    Some("zh" | "zho" | "chi" | "cmn" | "yue")
+                ),
+            )
+        });
+        audio.first().copied()
+    } else if let Some(index) = track {
+        if index == -1 && audio.is_empty() {
             None
         } else {
             Some(
-                audio
+                *audio
+                    .iter()
                     .find(|s| s.index == index)
                     .ok_or("所选音轨不可用，请重新选择")?,
             )
         }
     } else {
-        let first = audio.next();
-        if audio.next().is_some() || meta.streams.iter().any(|s| s.codec_type == "subtitle") {
+        if audio.len() > 1 || meta.streams.iter().any(|s| s.codec_type == "subtitle") {
             return Err(
                 "检测到多音轨或内嵌字幕，请重新提交并确认保留的音轨，或按 F4 复制原文件".into(),
             );
         }
-        first
+        audio.first().copied()
     };
+    let alternates = audio.into_iter().skip(1).take(2).cloned().collect();
     let start = video
         .start_time
         .as_deref()
@@ -223,6 +259,8 @@ fn inspect_tracks(path: &Path, track: Option<i32>, cx: &Context) -> Result<Media
         program_stream: meta.format.format_name == "mpeg",
         transport_stream: meta.format.format_name == "mpegts",
         sound: sound.cloned(),
+        alternates,
+        multi_video,
         audio_duration: sound
             .and_then(|s| s.duration.as_deref())
             .and_then(|t| micros(t).ok())
@@ -231,7 +269,7 @@ fn inspect_tracks(path: &Path, track: Option<i32>, cx: &Context) -> Result<Media
     })
 }
 
-fn packets(path: &Path, from: i64, until: i64, cx: &Context) -> Result<Vec<Packet>> {
+fn packets(path: &Path, video: i32, from: i64, until: i64, cx: &Context) -> Result<Vec<Packet>> {
     let range = format!(
         "{}%{}",
         if from <= 0 {
@@ -245,7 +283,7 @@ fn packets(path: &Path, from: i64, until: i64, cx: &Context) -> Result<Vec<Packe
         path,
         &[
             "-select_streams",
-            "V:0",
+            &video.to_string(),
             "-read_intervals",
             &range,
             "-show_entries",
@@ -316,6 +354,7 @@ fn aligned(job: &Job, media: &Media, mut request: Range, cx: &Context) -> Result
         let tail = until >= duration;
         let data = packets(
             &job.source,
+            media.video.index,
             from,
             media.origin + if tail { duration + SECOND } else { until },
             cx,
@@ -337,6 +376,7 @@ fn timeline(
     range: Range,
     origin: i64,
     decoded: bool,
+    video: i32,
     cx: &Context,
 ) -> Result<Vec<i64>> {
     let mut result = Vec::new();
@@ -358,7 +398,7 @@ fn timeline(
                     "-of",
                     if decoded { "default=nw=1" } else { "csv=p=0" },
                     "-select_streams",
-                    "V:0",
+                    &video.to_string(),
                     "-read_intervals",
                     &interval,
                     "-show_entries",
@@ -416,7 +456,7 @@ fn timeline(
 }
 
 pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
-    let media = inspect_tracks(&job.source, job.track, cx)?;
+    let media = inspect_tracks(&job.source, Some(job), cx)?;
     let mut video_end = media.duration + media.start;
     let precise = matches!(job.mode, Mode::Precise(_));
     if media.program_stream
@@ -433,6 +473,7 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
             },
             media.origin,
             true,
+            media.video.index,
             cx,
         )?;
         if let [.., prev, last] = tail.as_slice() {
@@ -459,6 +500,7 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
                 },
                 media.origin,
                 !media.iso,
+                media.video.index,
                 cx,
             )?;
             let mut end = video_end;
@@ -491,13 +533,15 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
             Some("vp8" | "vp9" | "av1")
         ),
     };
-    // F5 may use full-GOP copy only with exact boundaries. ISO BMFF has a
-    // stricter Smart Cut path with independent access-unit and splice checks.
+    // Full-GOP copy also preserves tagged HDR bitstreams on exact boundaries.
+    // For SDR ISO BMFF prefer the stricter splice checks in Smart Cut.
     let smart_iso = media.iso && job.output == Output::Mp4;
     if can_copy
         && job.mode != Mode::Short
         && (!precise
-            || (!smart_iso && job.smart && media.can_encode && request.length() <= 300 * SECOND))
+            || (job.smart
+                && request.length() <= 300 * SECOND
+                && ((!smart_iso && media.can_encode) || (job.automatic && !media.can_encode))))
         && !(job.compatible_sdr
             && (media.video.codec_name.as_deref() != Some("h264")
                 || !media.can_encode
@@ -509,6 +553,9 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
             Ok(s)
                 if job.mode == Mode::Quick && s.range.length() > request.length() + 5 * SECOND =>
             {
+                if job.automatic {
+                    return Ok(Plan::Write(Box::new(encode_plan(job, media, request, cx)?)));
+                }
                 return Ok(Plan::Choose(Choice {
                     request,
                     aligned: Some(s.range),
@@ -550,6 +597,9 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
                     frame_pts: Vec::new(),
                     request,
                     copy_audio,
+                    repair: false,
+                    stereo: false,
+                    decoded: None,
                     media,
                     format: None,
                 })));
@@ -562,7 +612,23 @@ pub(crate) fn plan(job: &Job, cx: &Context) -> Result<Plan> {
 }
 
 fn encode_plan(job: &Job, media: Media, request: Range, cx: &Context) -> Result<Export> {
-    let frame_pts = timeline(&job.source, request, media.origin, !media.iso, cx)?;
+    let read = |decoded| {
+        timeline(
+            &job.source,
+            request,
+            media.origin,
+            decoded,
+            media.video.index,
+            cx,
+        )
+    };
+    let frame_pts = match read(!media.iso) {
+        Err(e) if job.automatic && media.iso => {
+            encode::retryable(job, e, cx)?;
+            read(true)?
+        }
+        result => result?,
+    };
     if frame_pts.is_empty() {
         return Err("请求时间内没有可输出的视频帧".into());
     }
@@ -572,6 +638,9 @@ fn encode_plan(job: &Job, media: Media, request: Range, cx: &Context) -> Result<
         frame_pts,
         request,
         copy_audio: false,
+        repair: false,
+        stereo: false,
+        decoded: None,
         media,
         format: Some(format),
     })
@@ -615,7 +684,7 @@ impl Export {
         )
     }
 
-    pub fn write(&self, job: &Job, path: &Path, cx: &Context) -> Result<PathBuf> {
+    fn write_once(&self, job: &Job, path: &Path, cx: &Context) -> Result<PathBuf> {
         let range = self.selected.as_ref().map_or(self.request, |s| s.range);
         (cx.report)(Stage::Range(self.request, range));
         if let Some(format) = &self.format {
@@ -631,19 +700,8 @@ impl Export {
             "视频直拷 · 音频转 AAC"
         };
         (cx.report)(Stage::Method(method.into()));
-        match self
-            .render(job, path, range, None, cx)
-            .and_then(|_| self.verify(job, path, range, cx))
-        {
-            Ok(file) => Ok(file),
-            Err(error) if job.mode != Mode::Extended => {
-                encode::retryable(job, error, cx)?;
-                (cx.report)(Stage::Method("直拷校验未通过，按请求区间重新编码".into()));
-                let fallback = encode_plan(job, self.media.clone(), self.request, cx)?;
-                fallback.write(job, path, cx)
-            }
-            Err(error) => Err(error),
-        }
+        self.render(job, path, range, None, cx)?;
+        self.verify(job, path, range, cx)
     }
 
     fn render(
@@ -655,15 +713,27 @@ impl Export {
         cx: &Context,
     ) -> Result<()> {
         let mut ff = tool("ffmpeg");
-        ff.args(["-nostdin", "-xerror", "-nostats", "-progress", "pipe:1"]);
+        ff.args(["-nostdin", "-nostats", "-progress", "pipe:1"]);
+        if self.repair {
+            ff.args([
+                "-fflags",
+                "+genpts+discardcorrupt",
+                "-err_detect",
+                "ignore_err",
+            ]);
+        } else {
+            ff.arg("-xerror");
+        }
         // Some demuxers seek past the nearest sync sample. Keep a small
         // decoder preroll, then trim both tracks against the same origin.
-        let exact = self.selected.is_none() && !self.media.iso;
-        let absolute = self.media.program_stream && exact;
+        let exact = self.selected.is_none() && (!self.media.iso || self.repair);
+        let absolute = self.media.program_stream && exact && self.decoded.is_none();
         if absolute {
             ff.arg("-copyts");
         }
-        let seek = if exact {
+        let seek = if self.decoded.is_some() {
+            range.start
+        } else if exact {
             (range.start - 8 * SECOND).max(0)
         } else {
             range.start
@@ -672,14 +742,25 @@ impl Export {
             // No previous keyframe. An input seek can skip the first GOP,
             // especially on FLV. Rebase the original streams in place.
             ff.args(["-itsoffset", &seconds(-seek)]);
-        } else if seek > 0 {
+        } else if seek > 0 && self.decoded.is_none() {
             ff.args(["-ss", &seconds(seek)]);
         }
-        ff.arg("-i").arg(&job.source);
+        if let Some(decoded) = &self.decoded {
+            // libmpv rebases the first decoded frame to zero. Restore its
+            // sub-frame offset within [A,B) and seek audio on the original.
+            let offset = self.frame_pts[0] - range.start;
+            ff.args(["-itsoffset", &seconds(offset), "-i"]).arg(decoded);
+        } else {
+            ff.arg("-i").arg(&job.source);
+        }
         // Random seeks in MPEG-PS can land in the middle of an MP2 frame.
         // Demux just the audio from its header, keeping video decode local.
-        let separate_audio = absolute && seek > 0 && self.media.sound.is_some();
+        let separate_audio =
+            (self.decoded.is_some() || (absolute && seek > 0)) && self.media.sound.is_some();
         if separate_audio {
+            if self.decoded.is_some() {
+                ff.args(["-ss", &seconds(range.start)]);
+            }
             ff.arg("-i").arg(&job.source);
         }
         if absolute {
@@ -687,7 +768,19 @@ impl Export {
         } else if seek < range.start {
             ff.args(["-ss", &seconds(range.start - seek)]);
         }
-        ff.args(["-t", &seconds(range.length()), "-map", "0:V:0"]);
+        ff.args([
+            "-t",
+            &seconds(range.length()),
+            "-map",
+            &format!(
+                "0:{}",
+                if self.decoded.is_some() {
+                    0
+                } else {
+                    self.media.video.index
+                }
+            ),
+        ]);
         if let Some(selection) = &self.selected {
             ff.args([
                 "-c:v",
@@ -721,6 +814,8 @@ impl Export {
         if job.output != Output::Mp4 {
             // Keep encoder priming before zero, without shifting video PTS.
             ff.args(["-avoid_negative_ts", "disabled"]);
+        } else {
+            ff.args(["-movflags", "+faststart"]);
         }
         ff.args(["-map_chapters", "-1", "-f", job.output.muxer(), "-y"])
             .arg(path);
@@ -744,13 +839,20 @@ impl Export {
         }
         // Preserve delay, padding and channel count. Encode only one continuous
         // stream, including across the boundaries of a Smart Cut.
-        let filter = if self.media.program_stream && self.selected.is_none() {
+        let filter = if self.repair {
+            "aresample=48000:async=1000:first_pts=0,apad"
+        } else if self.media.program_stream && self.selected.is_none() {
             "aresample=async=1,apad"
         } else {
             "aresample=async=1:first_pts=0,apad"
         };
-        ff.args(["-af", filter]);
-        let channels = sound.channels.unwrap_or(2);
+        ff.args(["-af", filter, "-ar", "48000"]);
+        let channels = if self.stereo {
+            ff.args(["-ac", "2"]);
+            2
+        } else {
+            sound.channels.unwrap_or(2)
+        };
         if output == Output::Webm {
             ff.args([
                 "-c:a",
@@ -766,6 +868,8 @@ impl Export {
             ff.args([
                 "-c:a",
                 "aac",
+                "-profile:a",
+                "aac_low",
                 "-b:a",
                 match channels {
                     1 => "160k",
@@ -778,7 +882,13 @@ impl Export {
 
     // MPEG-TS uses Annex B start codes. Converting them to length prefixes
     // changes packet sizes. Compare all decoded frames in this case.
-    fn video_digest(path: &Path, seek: i64, count: usize, cx: &Context) -> Result<Vec<u8>> {
+    fn video_digest(
+        path: &Path,
+        video: i32,
+        seek: i64,
+        count: usize,
+        cx: &Context,
+    ) -> Result<Vec<u8>> {
         let mut ff = tool("ffmpeg");
         ff.args(["-nostdin", "-xerror", "-threads:v", "4"]);
         if seek > 0 {
@@ -787,7 +897,7 @@ impl Export {
         let digest = run(
             ff.arg("-i").arg(path).args([
                 "-map",
-                "0:V:0",
+                &format!("0:{video}"),
                 "-fps_mode",
                 "passthrough",
                 "-frames:v",
@@ -829,8 +939,19 @@ impl Export {
             } else {
                 Some("aac")
             };
-            if sound.codec_name.as_deref() != expected || source.channels != sound.channels {
+            let channels = if self.stereo {
+                Some(2)
+            } else {
+                source.channels
+            };
+            if sound.codec_name.as_deref() != expected || channels != sound.channels {
                 return Err("导出音频编码或声道数量与目标不符".into());
+            }
+            if !self.copy_audio
+                && (sound.sample_rate.as_deref() != Some("48000")
+                    || (expected == Some("aac") && sound.profile.as_deref() != Some("LC")))
+            {
+                return Err("音频采样率或 AAC 规格与目标不符".into());
             }
             if !self.copy_audio
                 && !written.audio_duration.is_some_and(|d| {
@@ -848,7 +969,7 @@ impl Export {
             return Err("导出首帧与剪辑起点不符，已停止保存".into());
         }
         if let Some(clip) = &self.selected {
-            let out = packets(path, 0, written.duration + SECOND, cx)?;
+            let out = packets(path, written.video.index, 0, written.duration + SECOND, cx)?;
             if out.len() != clip.packets.len() || (written.duration - range.length()).abs() > 2_000
             {
                 return Err("导出区间不符合预期，已移除临时文件".into());
@@ -867,8 +988,8 @@ impl Export {
                 } else {
                     range.start
                 };
-                if Self::video_digest(&job.source, seek, out.len(), cx)?
-                    != Self::video_digest(path, 0, out.len(), cx)?
+                if Self::video_digest(&job.source, self.media.video.index, seek, out.len(), cx)?
+                    != Self::video_digest(path, written.video.index, 0, out.len(), cx)?
                 {
                     return Err("重封装前后的解码画面不一致".into());
                 }
@@ -882,6 +1003,7 @@ impl Export {
                 },
                 0,
                 false,
+                written.video.index,
                 cx,
             )?;
             if pts.len() != self.frame_pts.len()

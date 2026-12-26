@@ -32,7 +32,7 @@ ApplicationWindow {
     readonly property bool isTemporary: active.temporary
     readonly property int index: active.selected
     readonly property int mode: active.mode
-    property string folder: ""
+    property string folder: defaultClips
     property bool frozen: false
     property string advanceSource: ""
     property string frameDestination: ""
@@ -177,7 +177,7 @@ ApplicationWindow {
         target: library
         function onRestored(path, output) {
             root.settingsReady = true
-            if (!root.userPickedOutput) root.folder = output
+            if (!root.userPickedOutput) root.folder = output || defaultClips
             if (root.userOpened) return
             if (!root.selectionRevision && initialVideos.length) {
                 root.active = temporary
@@ -273,6 +273,7 @@ ApplicationWindow {
         if (blocked) return
         if (!canClip) return notify(media ? "请等待画面定位完成" : "请先打开视频")
         if (player.frameBusy) return notify("上一张截图还在保存，请稍后再试")
+        if (folder === defaultClips && !player.prepareClips()) return notify("无法创建 Clips，请更改保存目录")
         frameDestination = folder
         framePng = prefs.png
         player.captureFrame()
@@ -288,9 +289,12 @@ ApplicationWindow {
     }
     function configureClip() {
         const options = player.exportTracks()
-        if (options.audio.length > 1 || options.subtitles > 0) {
+        exports.configure_recovery(options.videoStream, prefs.automatic, prefs.rescue)
+        if (prefs.automatic) {
+            submitClip(options.selected >= 0 ? options.audio[options.selected].stream : -2)
+        } else if (options.audio.length > 1 || options.subtitles > 0) {
             tracks.info = options
-            soundtrack.currentIndex = options.audio.length ? options.selected : -1
+            soundtrack.currentIndex = options.audio.length ? Math.max(0, options.selected) : -1
             tracks.open()
         } else submitClip(-2)
     }
@@ -299,6 +303,10 @@ ApplicationWindow {
         saveCaptured("")
     }
     function saveCaptured(advance) {
+        if (folder === defaultClips && !player.prepareClips()) {
+            exports.discard()
+            return notify("无法创建 Clips，请更改保存目录")
+        }
         frozen = true
         advanceSource = advance
         if (!folder) target.open()
@@ -369,6 +377,8 @@ ApplicationWindow {
     }
     Preferences {
         id: prefsMenu
+        destination: root.folder
+        onPickFolder: { prefsMenu.close(); target.open() }
         onOpenData: if (!player.showFolder(dataDirectory)) root.notify("无法打开数据目录")
         x: root.width - width - 18
         y: Math.max(4, Math.min(header.height + 6, root.height - height - 6))
@@ -768,7 +778,7 @@ ApplicationWindow {
             color: root.dim; font.pixelSize: 12; elide: Text.ElideMiddle; textFormat: Text.PlainText
             text: root.full ? "C   隐藏剪辑条       T   任务       Esc   退出全屏" :
                 (root.isTemporary ? "空格   播放 / 暂停" : "空格   复制并预览下一条     K   播放 / 暂停") +
-                (root.folder ? "       ·       保存到    " + root.folder : "       ·       首次保存时选择目录")
+                (root.folder ? "       ·       保存到    " + root.folder : "       ·       保存到 Clips")
         }
     }
 

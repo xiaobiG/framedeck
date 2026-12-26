@@ -35,6 +35,14 @@ pub fn tool(name: &str) -> Command {
     cmd
 }
 
+pub(crate) fn decoder() -> Option<Command> {
+    // Never look up a second player on PATH.
+    let exe = MEDIA_TOOLS.get()?.parent()?.join("FrameDeck.exe");
+    let mut cmd = Command::new(exe);
+    cmd.stdin(Stdio::null()).arg("--decode-fragment");
+    Some(cmd)
+}
+
 fn collect(mut input: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
     let mut data = Vec::new();
     input.by_ref().take(limit as u64).read_to_end(&mut data)?;
@@ -147,10 +155,11 @@ pub fn run(cmd: &mut Command, hint: &str, length: Option<i64>, cx: &Context) -> 
         cx.check()?;
         let reason = String::from_utf8_lossy(&stderr);
         let diagnostic = reason.to_ascii_lowercase();
-        if diagnostic.contains("non-monoton")
-            || diagnostic.contains("out of order")
-            || diagnostic.contains("invalid dts")
-            || diagnostic.contains("changing to")
+        if status.success()
+            && (diagnostic.contains("non-monoton")
+                || diagnostic.contains("out of order")
+                || diagnostic.contains("invalid dts")
+                || diagnostic.contains("changing to"))
         {
             return Err("封装时出现解码时间戳修正".into());
         }

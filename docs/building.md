@@ -25,11 +25,12 @@ cargo clippy --release --locked --workspace --all-targets -- -D warnings
 cargo test --locked -p framedeck-core -- --test-threads=2
 ```
 
-检查脚本使用 Git 的跟踪文件清单。在 Git 工作副本执行，新文档和测试要先加入索引。完整回归命令、专用素材与判定依据见[测试入口](qa-evidence.md)。默认 Rust 回归不需要显卡编码，额外的 3 项使用 `test-media.ps1 -Large` 生成的 4K 文件，要求可用 NVENC 和超过 8 GiB 可用空间。
+检查脚本使用 Git 的跟踪文件清单。在 Git 工作副本执行，新文档和测试要先加入索引。完整回归命令、专用素材与判定依据见[测试入口](qa-evidence.md)。默认 Rust 回归不需要显卡编码。额外 4 项中，播放器解码需要下列 FrameDeck-Test 目录，另 3 项使用 `test-media.ps1 -Large` 生成的 4K 文件，要求可用 NVENC 和超过 8 GiB 可用空间。
 
 ```powershell
 ./scripts/build.ps1 -Smoke
 ./scripts/stage.ps1 -Name FrameDeck-Test
+cargo test --locked -p framedeck-core --test decoder -- --ignored
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test -TasksOnly
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test -PrecisionOnly
@@ -56,7 +57,7 @@ python ./scripts/check-release.py $zip
 
 ## GitHub Actions
 
-[Windows 工作流](../.github/workflows/windows.yml) 在合入 main、向 main 发起 PR、手动触发或推送 v 开头的标签时执行。在 Windows 托管环境从仓库源码生成 ZIP，执行项目检查、格式检查、Clippy、常规核心测试和压缩包核验。运行环境不保证具备交互桌面或硬件编码器，窗口和专用硬件回归需另外执行。
+[Windows 工作流](../.github/workflows/windows.yml) 在合入 main、向 main 发起 PR、手动触发或推送 v 开头的标签时执行。在 Windows 托管环境从仓库源码生成 ZIP，执行项目检查、格式检查、Clippy、常规核心测试和压缩包核验。运行环境不保证具备交互桌面或硬件编码器，窗口、播放器备用解码和专用硬件回归需另外执行。
 
 | 触发 | 输出与权限 |
 | --- | --- |

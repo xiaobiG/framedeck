@@ -140,16 +140,19 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         key(Qt::Key_K);
         if (!wait([&]{return p->paused();},"paused") || !mark()) return 208;
         key(Qt::Key_F5);
-        if (!wait([&]{return prop("blocked").toBool();},"track prompt")) return 209;
+        if (!check(!prop("blocked").toBool(),"no audio or subtitle prompt") || !finished(4,".mkv")) return 209;
+        if (!settings("automatic0")) return 213;
+        key(Qt::Key_F5);
+        if (!wait([&]{return prop("blocked").toBool();},"manual track prompt")) return 214;
         key(Qt::Key_Escape);
-        if (!wait([&]{return !prop("blocked").toBool() && prop("taskCount").toInt()==3;},"cancelled before submission")) return 210;
+        if (!wait([&]{return !prop("blocked").toBool() && prop("taskCount").toInt()==4;},"cancelled before submission")) return 210;
         key(Qt::Key_F5);
         QTest::qWait(200);
         auto *combo=findVisible(w->contentItem(),"soundtrack");
         if (!check(combo && combo->property("count").toInt()==2,"two audio options")) return 211;
         combo->setProperty("currentIndex",1);
         capture("tracks");
-        if (!click("confirmTracks") || !finished(4,".mkv")) return 212;
+        if (!click("confirmTracks") || !finished(5,".mkv")) return 212;
         return 0;
     }
 
@@ -209,6 +212,8 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         if (!range(.5,1.5)) return 163;
         if (!check(prop("saved").toString().contains("高动态"),"HDR F5 output exists")) return 164;
         if (!click("settingsButton") || !wait([&]{return prop("blocked").toBool();},"open output settings")) return 165;
+        QTest::qWait(150);
+        if (!click("advanced")) return 169;
         QTest::qWait(150);
         if (!click("sdr1") || !click("smart0") || !click("hardware0")) return 166;
         key(Qt::Key_Escape);
@@ -468,6 +473,13 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     }
 
     if (phase == "tasks" || phase == "recover" || phase == "waitExit" || phase == "cancelExit") {
+        if (phase == "tasks") {
+            if (!click("settingsButton") || !wait([&]{return prop("blocked").toBool();},"open preferences")) return 84;
+            QTest::qWait(150);
+            if (!click("automatic0")) return 85;
+            QTest::keyClick(w,Qt::Key_Escape);
+            if (!wait([&]{return !prop("blocked").toBool();},"manual mode for decision/recovery tests")) return 86;
+        }
         const auto source = dir.filePath("任务素材");
         const auto longFile = source + "/01 样本/01 长间隔.mp4";
         const auto normal = source + "/01 样本/02 常规.mp4";
@@ -578,7 +590,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         capture("missing");
         if (!wait([&] { return !prop("scanning").toBool() && !prop("scanError").toString().isEmpty()
             && !prop("directoryCount").toInt() && !prop("media").toBool() &&
-            prop("folder").toString().isEmpty(); }, "missing source and output handled")) return 5;
+            prop("folder").toString().endsWith("/Clips"); }, "missing source falls back to Clips")) return 5;
         if (!open(dir.filePath("空目录")) || !wait([&] { return !prop("scanning").toBool() &&
             prop("scanError").toString().isEmpty() && !prop("directoryCount").toInt(); },
             "empty replacement root")) return 6;

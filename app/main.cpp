@@ -11,6 +11,9 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <cstring>
+
+int decodeFragment(const QStringList &args);
 
 #ifdef FRAMEDECK_SMOKE
 void runSmoke(QQuickWindow *window, const QString &folder);
@@ -40,6 +43,10 @@ int main(int argc, char *argv[]) {
     qputenv("QSG_RHI_DISABLE_DISK_CACHE", "1");
     for (auto key : {"QML_IMPORT_PATH", "QML2_IMPORT_PATH", "QT_PLUGIN_PATH"})
         qunsetenv(key);
+    if (argc > 1 && std::strcmp(argv[1], "--decode-fragment") == 0) {
+        QCoreApplication worker(argc, argv);
+        return decodeFragment(worker.arguments());
+    }
     QGuiApplication app(argc, argv);
     app.setApplicationName("FrameDeck");
     app.setApplicationVersion(FRAMEDECK_VERSION);
@@ -76,6 +83,7 @@ int main(int argc, char *argv[]) {
         if (file.isFile()) input.append(file.absoluteFilePath());
         else if (file.isDir() && directory.isEmpty()) directory = file.absoluteFilePath();
     }
+    engine.rootContext()->setContextProperty("defaultClips", package.filePath("Clips"));
     engine.rootContext()->setContextProperty("initialDirectory", directory);
     engine.rootContext()->setContextProperty("persistentData", persistent);
     engine.rootContext()->setContextProperty("dataDirectory", storage.absolutePath());

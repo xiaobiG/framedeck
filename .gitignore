@@ -17,6 +17,7 @@ __pycache__/
 /.idea/
 /.vscode/
 **/Data/
+**/Clips/
 *.wsb
 *.part
 *.ini

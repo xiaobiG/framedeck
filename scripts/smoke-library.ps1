@@ -67,7 +67,7 @@ if ($FormatsOnly) {
     ffmpeg -nostdin -v error -f lavfi -i "testsrc2=size=320x180:rate=24:duration=10" -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=10" -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -g 48 -c:a libopus -n "$folder/网络样片.webm"
     if ($LASTEXITCODE -ne 0) { throw 'WebM fixture failed' }
     "1`r`n00:00:00,100 --> 00:00:09,500`r`nSubtitle" | Set-Content -Encoding utf8 "$folder/demo.srt"
-    ffmpeg -nostdin -v error -i $sample -f lavfi -i "sine=frequency=440:duration=12" -f lavfi -i "sine=frequency=880:duration=12" -i "$folder/demo.srt" -map 0:v -map 1:a -map 2:a -map 3:s -metadata:s:a:0 title=First -metadata:s:a:1 title=Second -c:v copy -c:a aac -c:s srt -n "$folder/多音轨.mkv"
+    ffmpeg -nostdin -v error -i $sample -f lavfi -i "sine=frequency=440:duration=12" -f lavfi -i "sine=frequency=880:duration=12" -i "$folder/demo.srt" -map 0:v -map 1:a -map 2:a -map 3:s -metadata:s:a:0 title=First -metadata:s:a:1 title=Second -disposition:a:0 0 -disposition:a:1 default -c:v copy -c:a aac -c:s srt -n "$folder/多音轨.mkv"
     if ($LASTEXITCODE -ne 0) { throw 'Multi-track fixture failed' }
     Invoke-LibraryWindow 'formats'
     Invoke-LibraryWindow 'format-restore'
@@ -75,7 +75,7 @@ if ($FormatsOnly) {
 import subprocess as sp, json, pathlib, sys, array
 root = pathlib.Path(sys.argv[1])
 files = list(root.iterdir())
-assert len(files) == 4, files
+assert len(files) == 5, files
 for path in files:
     data = json.loads(sp.check_output(["ffprobe","-v","error","-show_streams","-count_frames","-of","json",path]))
     v, a = data["streams"]

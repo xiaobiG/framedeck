@@ -47,6 +47,8 @@ pub mod ffi {
             track: i32,
         );
         #[qinvokable]
+        fn configure_recovery(self: Pin<&mut Self>, video: i32, automatic: bool, rescue: bool);
+        #[qinvokable]
         fn discard(self: Pin<&mut Self>);
         #[qinvokable]
         fn submit(self: Pin<&mut Self>, folder: &QString) -> bool;
@@ -138,6 +140,7 @@ struct Task {
     status: Status,
     pct: i32,
     method: String,
+    notice: String,
     choice: Option<Choice>,
     ranges: Option<(Range, Range)>,
     error: String,
@@ -168,6 +171,7 @@ impl Task {
             status: Status::Queued,
             pct: 0,
             method: String::new(),
+            notice: String::new(),
             choice: None,
             ranges: None,
             error: String::new(),
@@ -203,14 +207,18 @@ impl Task {
         } else {
             format!(
                 "{operation} · {}",
-                job.output.extension().to_ascii_uppercase()
+                std::path::Path::new(&self.output)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(job.output.extension())
+                    .to_ascii_uppercase()
             )
         };
         let (description, detail) = self.error.split_once(" · ").unwrap_or((&self.error, ""));
         let row = json!({
             "taskId":id,"name":job.source.file_name().unwrap_or_default().to_string_lossy(),
             "source":job.source,"folder":job.folder,"output":self.output,
-            "operation":operation,"method":self.method,"status":self.status.label(),"pct":self.pct,
+            "operation":operation,"method":self.method,"notice":self.notice,"status":self.status.label(),"pct":self.pct,
             "size":format!("{:.1} MB",job.bytes() as f64/1048576.0),
             "copying":job.mode==Mode::Copy,
             "request":request.map(interval).unwrap_or_default(),
@@ -293,6 +301,13 @@ impl ffi::ClipQueue {
                 _ => Output::Mp4,
             };
             job.track = (track >= -1).then_some(track);
+        }
+    }
+    fn configure_recovery(mut self: Pin<&mut Self>, video: i32, automatic: bool, rescue: bool) {
+        if let Some(job) = self.as_mut().rust_mut().frozen.as_mut() {
+            job.video = (video >= 0).then_some(video);
+            job.automatic = automatic;
+            job.rescue = rescue;
         }
     }
     fn freeze(mut self: Pin<&mut Self>, result: Result<Job, String>) -> bool {
@@ -392,6 +407,7 @@ impl ffi::ClipQueue {
             task.status = Status::Queued;
             task.pct = 0;
             task.method.clear();
+            task.notice.clear();
             task.error.clear();
             task.ranges = None;
             task.choice = None;
@@ -511,6 +527,7 @@ impl ffi::ClipQueue {
             }
             match stage {
                 Stage::Method(method) => task.method = method,
+                Stage::Notice(s) => task.notice = s,
                 Stage::Probing => task.status = Status::Probing,
                 Stage::Range(request, actual) => task.ranges = Some((request, actual)),
                 Stage::Writing(p) => {
@@ -537,10 +554,12 @@ impl ffi::ClipQueue {
                 Ok(Outcome::Saved(path)) => {
                     t.status = Status::Done;
                     t.pct = 100;
-                    message = format!(
-                        "已保存  {}",
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    );
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    message = if t.notice.is_empty() {
+                        format!("已保存  {name}")
+                    } else {
+                        format!("已保存 · {}  {name}", t.notice)
+                    };
                     t.output = path.to_string_lossy().replace('\\', "/");
                     saved = Some(qs(&t.output));
                 }

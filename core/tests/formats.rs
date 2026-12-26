@@ -291,6 +291,7 @@ fn explicit_video_signature_and_approved_track_are_frozen() {
         1
     );
     let mut j = job(&path, false, Output::Mp4);
+    j.automatic = false;
     assert!(j.run().unwrap_err().contains("确认"));
     j.track = Some(99);
     assert!(j.run().unwrap_err().contains("音轨不可用"));

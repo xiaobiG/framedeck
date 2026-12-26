@@ -10,7 +10,8 @@
 
 | 执行组 | 范围 | 命令或步骤 | 条件 |
 | --- | --- | --- | --- |
-| 核心 | Rust 默认回归 | cargo test --locked -p framedeck-core -- --test-threads=2 | 默认跳过 3 项依赖专用样片的测试。 |
+| 核心 | Rust 默认回归 | cargo test --locked -p framedeck-core -- --test-threads=2 | 默认跳过 3 项依赖专用样片的测试和 1 项需桌面构建的测试。 |
+| 播放器 | 备用解码 | cargo test --locked -p framedeck-core --test decoder -- --ignored | 先构建 FrameDeck-Test，实际启动随包播放器解码。 |
 | 大样片 | Rust 完整回归 | ./scripts/test-media.ps1 -Large 后执行 cargo test --locked -p framedeck-core -- --include-ignored --test-threads=2 | 需可用的 NVENC 和额外磁盘空间，含超过 7 GiB 的合成视频。 |
 | 浏览 | 双列表、续播 | ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test | 包括目录恢复、命令行、SQLite 检查。 |
 | 定位精剪 | 定位、手势、选区、色彩 | ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test -PrecisionOnly | 校验编号画面、音频脉冲、静态标签和手势。 |
@@ -62,11 +63,18 @@
 | R36 | 核心 | [core/tests/tasks.rs](../core/tests/tasks.rs) | `invalid_destination_then_retry_without_overwrite` |
 | R37 | 核心 | [core/tests/tasks.rs](../core/tests/tasks.rs) | `interrupted_jobs_are_directory_only_and_revalidate_on_retry` |
 | R38 | 核心 | [core/tests/tasks.rs](../core/tests/tasks.rs) | `long_gop_offers_verified_boundaries_or_only_requested_frames` |
+| R39 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `default_long_gop_is_exact_and_faststart` |
+| R40 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `chosen_tracks_survive_recovery_and_follow_playback` |
+| R41 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `language_fallback_and_legacy_manual_settings` |
+| R42 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `automatic_repair_mkv_and_silent_are_verified_and_disclosed` |
+| R43 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `remux_retries_audio_then_uses_alternate_and_respects_cancel` |
+| R44 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `surround_sound_retained_then_downmixed_on_failure` |
+| R45 | 播放器 | [core/tests/decoder.rs](../core/tests/decoder.rs) | `staged_player_decodes_and_validates_recovery_fragment` |
 | U01 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore exact entry, pause and time` |
 | U02 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore mode and output, exclude temporary files` |
 | U03 | 浏览 | [scripts/smoke-library.ps1](../scripts/smoke-library.ps1) | `PASS SQLite integrity, bookmark and temporary path isolation` |
 | U04 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS missing entry falls back to remaining file` |
-| U05 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS missing source and output handled` |
+| U05 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS missing source falls back to Clips` |
 | U06 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS empty replacement root` |
 | U07 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS ignore stale scans, hidden items, and empty files` |
 | U08 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS directory argument and three batches` |
@@ -166,6 +174,7 @@
 | U102 | 任务 | [tests/library.cpp](../tests/library.cpp) | `PASS retry re-probes boundaries` |
 | U103 | 任务 | [tests/library.cpp](../tests/library.cpp) | `PASS discard recovered job` |
 | U104 | 任务 | [scripts/smoke-library.ps1](../scripts/smoke-library.ps1) | `PASS no stale journals or temporary outputs` |
+| U105 | 格式 | [tests/library.cpp](../tests/library.cpp) | `PASS no audio or subtitle prompt` |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |
@@ -187,3 +196,6 @@
 | Z18 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Read-only settings switch to temporary mode` |
 | Z19 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Temporary session left persistent data unchanged` |
 | Z20 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Resume after moving the directory without passing any arguments` |
+| Z21 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Clips is created only on first export` |
+| Z22 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Long GOP exports only the requested interval` |
+| Z23 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Two tracks to MP4 h264 aac` |
