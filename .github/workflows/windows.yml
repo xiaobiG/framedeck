@@ -1,0 +1,109 @@
+name: Windows
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check version and test inventory
+        id: version
+        run: |
+          $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(FrameDeck VERSION (\d+\.\d+\.\d+) ').Groups[1].Value
+          if (!$v -or ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v")) {
+            throw 'Release tag must match the FrameDeck CMake version'
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          python scripts/check-project.py
+      - name: Prepare pinned Windows dependencies
+        run: ./scripts/setup.ps1
+      - name: Format, Clippy and core media tests
+        run: |
+          . ./scripts/env.ps1
+          cargo fmt --all -- --check
+          Assert-FrameDeckCommand 'Formatting'
+          cargo clippy --release --locked --workspace --all-targets -- -D warnings
+          Assert-FrameDeckCommand 'Clippy'
+          cargo test --locked -p framedeck-core -- --test-threads=2
+          Assert-FrameDeckCommand 'Rust tests'
+      - name: Build Windows x64 and verify portable ZIP
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./scripts/portable.ps1
+          python scripts/check-release.py "out/FrameDeck-$env:VERSION-win64-portable.zip"
+      - name: Store verified package
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FrameDeck-win64
+          path: |
+            out/FrameDeck-${{ steps.version.outputs.version }}-win64-portable.zip
+            out/FrameDeck-${{ steps.version.outputs.version }}-win64-portable.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: FrameDeck-win64
+          path: dist
+      - name: Verify and publish the tag's package
+        working-directory: dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          file="FrameDeck-$VERSION-win64-portable.zip"
+          [[ "$GITHUB_REF_NAME" == "v$VERSION" ]]
+          [[ "$(find . -type f | wc -l)" == 2 ]]
+          [[ -f "$file" && -f "$file.sha256" ]]
+          expected="$(sha256sum "$file" | cut -d' ' -f1)"
+          [[ "$(tr -d '\r' < "$file.sha256")" == "${expected^^}  $file" ]]
+          page="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          cat > "$RUNNER_TEMP/release.md" <<EOF
+          Windows x64 免安装预览版。下载 **$file** 并完整解压，双击 FrameDeck.exe。无需安装或单独下载媒体工具。需要支持 OpenGL 的驱动。当前未签名。
+
+          目录模式下空格会复制原片并切换下一条。使用 K 暂停，G 快剪，方括号设区间后 F5 精剪。升级前请备份 Data。
+
+          SHA-256 \`$expected\`
+
+          [使用说明]($page/blob/$GITHUB_REF_NAME/README.md) · [版本记录]($page/blob/$GITHUB_REF_NAME/CHANGELOG.md) · [本版源码]($page/archive/refs/tags/$GITHUB_REF_NAME.zip) · [第三方组件源码与构建说明]($page/blob/$GITHUB_REF_NAME/docs/dependencies.md)
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "FrameDeck Desktop $VERSION" --notes-file "$RUNNER_TEMP/release.md"

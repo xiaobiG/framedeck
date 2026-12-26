@@ -1,0 +1,360 @@
+#include "player.h"
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QTimer>
+#include <cmath>
+
+namespace {
+bool isCurrent(Player *player) {
+    const auto actual = QDir::fromNativeSeparators(player->getProperty("path").toString());
+    return !actual.isEmpty() && actual == QDir::fromNativeSeparators(player->source());
+}
+}
+
+Player::Player() {
+    setProperty("hwdec", "auto-safe");
+    setProperty("keep-open", "yes");
+    setProperty("osd-level", 0);
+    setProperty("sub-auto", "no");
+    setProperty("audio-file-auto", "no");
+    setProperty("ytdl", "no");
+    setProperty("save-position-on-quit", "no");
+    setProperty("cache-on-disk", "no");
+    setProperty("write-filename-in-watch-later-config", "no");
+    setProperty("load-unsafe-playlists", "no");
+    setProperty("hr-seek", "yes");
+    setProperty("volume-max", 100);
+    observeProperty("speed", MPV_FORMAT_DOUBLE);
+    observeProperty("volume", MPV_FORMAT_DOUBLE);
+    observeProperty("mute", MPV_FORMAT_FLAG);
+    observeProperty("time-pos", MPV_FORMAT_DOUBLE);
+    observeProperty("pause", MPV_FORMAT_FLAG);
+    observeProperty("eof-reached", MPV_FORMAT_FLAG);
+    observeProperty("hwdec-current", MPV_FORMAT_STRING);
+    observeProperty("frame-drop-count", MPV_FORMAT_INT64);
+    observeProperty("decoder-frame-drop-count", MPV_FORMAT_INT64);
+
+    auto *ctrl = mpvController();
+    connect(this, &MpvAbstractItem::ready, this, [this] {
+        if (!m_ready) {
+            m_ready = true;
+            emit initialized();
+        }
+    }, Qt::QueuedConnection);
+    connect(ctrl, &MpvController::propertyChanged, this, &Player::observe);
+    connect(ctrl, &MpvController::fileLoaded, this, [this] {
+        if (m_loading && isCurrent(this))
+            m_loaded = true;
+    });
+    connect(ctrl, &MpvController::seek, this, [this] {
+        if (m_inflight >= 0 && m_loaded && isCurrent(this)) m_seekStarted = true;
+    });
+    connect(ctrl, &MpvController::playbackRestart, this, &Player::completed);
+    connect(ctrl, &MpvController::endFile, this, [this](const QString &reason) {
+        if (reason == "error" && getProperty("idle-active").toBool())
+            fail("无法播放此视频，请检查文件和编码");
+    });
+}
+
+void Player::observe(const QString &key, const QVariant &value) {
+    if (!value.isValid()) return;
+    if (key == "speed" || key == "volume" || key == "mute") {
+        if (key == "speed") m_speed = value.toDouble();
+        if (key == "volume") m_volume = qRound(value.toDouble());
+        if (key == "mute") m_muted = value.toBool();
+        emit controlsChanged();
+        return;
+    }
+    if (m_path.isEmpty()) return;
+    // Manual edits can reach EOF even before mpv reports that it paused.
+    // Suppress playlist advancement until the user requests playback again.
+    if (m_holdEnd && key == "eof-reached" && value.toBool() && m_loaded
+        && isCurrent(this) && getProperty("eof-reached").toBool()) {
+        setProperty("pause", true);
+        completed();
+        return;
+    }
+    // A forward frame-step usually completes without playbackRestart.
+    if (m_stepping && (key == "time-pos" || key == "pause")
+        && getProperty("pause").toBool() && getProperty("time-pos").toDouble() != m_position) {
+        completed();
+        return;
+    }
+    if (key == "eof-reached" && value.toBool() && m_loaded && !busy() && isCurrent(this)
+        && getProperty("eof-reached").toBool()) {
+        if (m_looping) {
+            jump(m_a);
+            m_holdEnd = false;
+            setProperty("pause", false);
+        } else {
+            emit reachedEnd();
+        }
+        return;
+    }
+    if (key == "pause") m_paused = value.toBool();
+    else if (key == "time-pos" && !busy()) m_position = value.toDouble();
+    else if (key == "hwdec-current") m_decoder = value.toString();
+    else if (key == "frame-drop-count") m_drops = value.toInt();
+    else if (key == "decoder-frame-drop-count") m_decoderDrops = value.toInt();
+    else return;
+    emit changed();
+}
+
+QString Player::localPath(const QUrl &url) const {
+    return url.isLocalFile() ? QDir::fromNativeSeparators(url.toLocalFile()) : QString();
+}
+
+QString Player::name() const { return QFileInfo(m_path).fileName(); }
+
+bool Player::showFolder(const QString &path) const {
+    return !path.isEmpty() && QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+void Player::clear() {
+    m_precisionError.clear();
+    resetSelection();
+    resetSeek();
+    ++m_generation;
+    if (!m_path.isEmpty()) command({"stop"});
+    m_path.clear();
+    m_decoder.clear();
+    m_duration = m_position = 0;
+    m_loading = m_seeking = m_loaded = false;
+    emit changed();
+}
+
+void Player::open(const QString &path, double start, bool paused) {
+    if (!m_ready || path.isEmpty()) return;
+    m_precisionError.clear();
+    resetSelection();
+    resetSeek();
+    m_holdEnd = paused;
+    m_path = path;
+    m_loading = true;
+    m_seeking = m_loaded = false;
+    m_duration = m_position = 0;
+    m_drops = m_decoderDrops = 0;
+    m_decoder.clear();
+    emit changed();
+    const auto generation = ++m_generation;
+    // Per-file options avoid playing the first audio frames before a paused resume.
+    const auto opts = QString("start=%1,pause=%2")
+        .arg(QString::number(qMax(0.0, start), 'f', 3), paused ? "yes" : "no");
+    command({"loadfile", m_path, "replace", "-1", opts});
+    QTimer::singleShot(15000, this, [this, generation] {
+        if (generation == m_generation && m_loading)
+            fail("视频加载超时，请重试或更换文件");
+    });
+}
+
+void Player::fail(const QString &description) {
+    m_precisionError.clear();
+    resetSelection();
+    resetSeek();
+    m_loading = m_seeking = m_loaded = false;
+    m_path.clear();
+    m_duration = m_position = 0;
+    emit changed();
+    emit problem(description);
+}
+
+void Player::completed() {
+    // Ignore stale restart events when navigating or superseding a seek.
+    if (!m_loaded || !isCurrent(this) || getProperty("seeking").toBool())
+        return;
+#ifdef FRAMEDECK_SMOKE
+    if (m_inflight >= 0 && QObject::property("simulateLostRestart").toBool()) return;
+#endif
+    if (m_inflight >= 0 && !m_seekStarted) return;
+    if (m_target >= 0 && m_target != m_inflight) {
+        sendSeek();
+        return;
+    }
+    m_target = m_inflight = -1;
+    if (m_loading) {
+        m_precisionError = checkPrecision();
+        emit selectionChanged();
+    }
+    m_duration = getProperty("duration").toDouble();
+    m_position = getProperty("time-pos").toDouble();
+    m_paused = getProperty("pause").toBool();
+    m_decoder = getProperty("hwdec-current").toString();
+    m_loading = m_seeking = m_stepping = false;
+    emit changed();
+}
+
+void Player::jump(double seconds) {
+    if (m_loading || m_duration <= 0 || !std::isfinite(seconds)) return;
+    const auto target = qBound(0.0, seconds, qMax(0.0, m_duration - 0.001));
+    if (m_looping && (target < m_a || target >= m_b)) stopLoop();
+    m_target = target;
+    if (m_seeking) {
+        emit changed();
+        return;
+    }
+    sendSeek();
+}
+
+void Player::resetSeek() {
+    ++m_seekId;
+    m_target = m_inflight = -1;
+    m_seekStarted = m_seeking = m_stepping = false;
+    emit fileReset();
+}
+
+void Player::sendSeek() {
+    m_stepping = m_seekStarted = false;
+    m_inflight = m_target;
+    m_holdEnd = getProperty("pause").toBool();
+    beginSeek();
+    command({"seek", QString::number(m_inflight, 'f', 6), "absolute+exact"});
+}
+
+void Player::beginSeek() {
+    m_seeking = true;
+    emit changed();
+    const auto generation = ++m_seekId;
+    // A lost restart event must release frame actions, without committing the target.
+    QTimer::singleShot(8000, this, [this, generation] {
+        if (generation != m_seekId || !m_seeking) return;
+        resetSeek();
+        if (isCurrent(this)) {
+            m_position = getProperty("time-pos").toDouble();
+            m_paused = getProperty("pause").toBool();
+        }
+        emit changed();
+        emit problem("定位超时，请重新选择播放位置");
+    });
+}
+
+void Player::step(bool forward) {
+    if (!m_loaded || busy() || !isCurrent(this)) return;
+    stopLoop();
+    m_holdEnd = true;
+    setProperty("pause", true);
+    if ((!forward && m_position <= 0) || (forward && getProperty("eof-reached").toBool())) return;
+    m_stepping = true;
+    beginSeek();
+    command({forward ? "frame-step" : "frame-back-step"});
+}
+
+void Player::setSpeed(double rate) {
+    if (std::isfinite(rate) && rate >= 0.1 && rate <= 4)
+        setProperty("speed", rate);
+}
+
+void Player::setVolume(int level) {
+    setProperty("volume", qBound(0, level, 100));
+    if (level > 0 && m_muted) setProperty("mute", false);
+}
+
+void Player::adjustVolume(int delta) {
+    // Consecutive key presses may precede the previous property notification.
+    setVolume(getProperty("volume").toInt() + delta);
+}
+
+void Player::toggleMute() {
+    command({"cycle", "mute"});
+}
+
+QVariantMap Player::exportTracks() {
+    QVariantList audio;
+    int subtitles = 0, videos = 0, selected = 0;
+    for (const auto &item : getProperty("track-list").toList()) {
+        const auto track = item.toMap();
+        if (track.value("external").toBool()) continue;
+        const auto type = track.value("type").toString();
+        if (type == "video" && !track.value("albumart").toBool()) ++videos;
+        if (type == "sub") ++subtitles;
+        if (type != "audio") continue;
+        if (track.value("selected").toBool()) selected = audio.size();
+        QStringList label {QString("音轨 %1").arg(audio.size() + 1)};
+        for (const auto &key : {"title","lang","codec"}) {
+            const auto value = track.value(key).toString();
+            if (!value.isEmpty()) label << value;
+        }
+        audio << QVariantMap{{"label", label.join(" · ")}, {"stream", track.value("ff-index", -2)}};
+    }
+    return {{"audio",audio},{"selected",selected},{"subtitles",subtitles},{"videos",videos}};
+}
+
+QString Player::checkPrecision() {
+    if (exportTracks().value("videos").toInt() > 1)
+        return "多视频轨无法确定画面，请按 F4 复制原文件";
+    const auto gamma = getProperty("video-params/gamma").toString();
+    if (gamma == "st428") return "暂不支持影院 HDR 转换";
+    return {};
+}
+
+void Player::mark(bool end, bool toEnd) {
+    const auto shot = snapshot();
+    if (shot.isEmpty()) {
+        emit problem("请等待画面定位完成后再标记");
+        return;
+    }
+    stopLoop();
+    // mpv's playback PTS is in seconds. Never derive a boundary from nominal fps.
+    const auto t = toEnd ? m_duration : shot.value("time").toDouble();
+    if (end) m_b = t;
+    else m_a = t;
+    emit selectionChanged();
+}
+
+void Player::stopLoop() {
+    if (!m_looping) return;
+    m_looping = false;
+    setProperty("ab-loop-b", "no");
+    setProperty("ab-loop-a", "no");
+    emit selectionChanged();
+}
+
+void Player::resetSelection() {
+    stopLoop();
+    m_a = m_b = -1;
+    emit selectionChanged();
+}
+
+void Player::toggleLoop() {
+    if (m_looping) {
+        stopLoop();
+        return;
+    }
+    if (busy() || m_a < 0 || m_b <= m_a) return;
+    setProperty("ab-loop-a", m_a);
+    setProperty("ab-loop-b", m_b);
+    m_looping = true;
+    emit selectionChanged();
+    jump(m_a);
+    m_holdEnd = false;
+    setProperty("pause", false);
+}
+
+void Player::toggle() {
+    if (m_path.isEmpty() || m_loading) return;
+    if (getProperty("eof-reached").toBool()) {
+        jump(0);
+        m_holdEnd = false;
+        setProperty("pause", false);
+    } else {
+        m_holdEnd = !getProperty("pause").toBool();
+        // The last pause notification may still refer to the outgoing file.
+        command({"cycle", "pause"});
+    }
+}
+
+QVariantMap Player::snapshot() {
+    if (!m_loaded || busy() || m_duration <= 0 || !isCurrent(this)
+        || getProperty("seeking").toBool())
+        return {};
+    bool ok = false;
+    const auto pos = getProperty("time-pos").toDouble(&ok);
+    if (!ok || pos < 0 || !std::isfinite(pos)) return {};
+    return {{"path", m_path}, {"time", pos}};
+}
+
+void Player::shutdown() {
+    // Stop before Qt releases the render context, including closes during loading.
+    disconnect(mpvController(), nullptr, this, nullptr);
+    if (!m_path.isEmpty()) commandBlocking({"stop"});
+}

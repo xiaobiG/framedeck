@@ -1,0 +1,47 @@
+FrameDeck Desktop · Windows x64 preview
+
+Copyright (C) FrameDeck Contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+FrameDeck is distributed without warranty. See LICENSE in the application folder.
+Source and release tags: https://github.com/xiaobiG/framedeck/releases
+
+See the matching release tag for the application source, scripts and
+docs/dependencies.md. Third-party components keep their own licenses.
+
+Qt 6.8.3 for Windows, MSVC 2022 x64, shared libraries and plugins
+  Copyright (C) The Qt Company Ltd. and other contributors.
+  See Qt-components.json for the upstream module and third-party declarations.
+  See LGPL-3.0-only.txt and GPL-3.0-or-later.txt for the license texts.
+  https://www.qt.io/development/open-source-lgpl-obligations
+  https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+
+MpvQt 1.2.1, shared library
+  Copyright (C) George Florea Bănuș and other KDE contributors.
+  LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
+  https://github.com/KDE/mpvqt/tree/8a4d1ae9d1a1c5c94cd96bccb5330b83c1704b99
+  Local modifications: disable the host mpvqt.conf include in mpvcontroller.cpp
+  and use Q_LOGGING_CATEGORY with Qt 6.8. See MpvQt-source.zip and mpvqt.ps1.
+
+libmpv-2.dll, revision afd386480c, GPL feature enabled, linked by the application
+  See mpv-Copyright.txt, mpv-LICENSE.GPL and mpv-LICENSE.LGPL.
+  https://github.com/mpv-player/mpv/tree/afd386480c
+  https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+  https://github.com/shinchiro/mpv-winbuild-cmake/tree/75033c1e5b207aee88d0c44a5839331ba64dfb5d
+
+FFmpeg and ffprobe 2024-01-17-git-8e23ebe6f9-full_build-www.gyan.dev
+  Standalone tools, GPL v3 build including libx264 and libx265.
+  See FFmpeg-LICENSE.txt and FFmpeg-build.txt for build configuration.
+  https://github.com/FFmpeg/FFmpeg/tree/8e23ebe6f9
+  https://www.gyan.dev/ffmpeg/builds/
+  https://ffmpeg.org/legal.html
+
+Microsoft Visual C++ 2022 x64 runtime
+  Copyright Microsoft Corporation. See build.json for the included version.
+  https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+
+Rust components and SQLite
+  Rust-packages.json covers the locked Windows dependency graph including
+  build tools. Available crate notices are in Rust-notices.zip.
+  SQLite is bundled through libsqlite3-sys. https://sqlite.org/copyright.html
+  https://github.com/KDAB/cxx-qt/tree/d1601f4c4cd601fbb520af42ecc34b9bb6ed46f8
+  https://github.com/rust-lang/rust
