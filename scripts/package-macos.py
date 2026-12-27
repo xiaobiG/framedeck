@@ -35,6 +35,26 @@ def commands(file):
             yield kind, re.search(r"\b(?:name|path) (.*) \(offset \d+\)", block)[1]
 
 
+def resolve_library(name, source, rpaths):
+    # Resolve against the original loader before stripping its LC_RPATH entries.
+    # Keep the requested filename even if Homebrew symlinks it to a patch version.
+    if name.startswith("@rpath/"):
+        candidates = [root + "/" + name.removeprefix("@rpath/") for root in rpaths]
+    else:
+        candidates = [name]
+    for candidate in candidates:
+        if candidate.startswith("@loader_path/"):
+            path = source.parent / candidate.removeprefix("@loader_path/")
+        else:
+            path = Path(candidate)
+        if not path.is_absolute():
+            continue
+        resolved = path.resolve()
+        if (resolved.is_relative_to(PREFIX) or resolved.is_relative_to("/opt/homebrew")) and resolved.is_file():
+            return path
+    raise SystemExit(f"Unknown dependency {name} in {source.name}")
+
+
 def signed(file):
     sp.run(["codesign", "--force", "--sign", "-", "--timestamp=none", file], check=True)
 
@@ -128,9 +148,10 @@ def package(bundle, smoke):
         pending.append((source, target))
         arm(source, target)
 
-    def dependency(name, source):
+    def dependency(name, source, rpaths):
         if name.startswith("@rpath/Qt") and ".framework/" in name:
             relative = Path(name[len("@rpath/"):])
+            require(".." not in relative.parts, f"Unexpected framework path {name}")
             target = frameworks / relative
             fw = frameworks / relative.parts[0]
             if fw not in bundles:
@@ -144,9 +165,7 @@ def package(bundle, smoke):
                 (fw / target.name).symlink_to("Versions/Current/" + target.name)
             add(QT / "lib" / relative, target)
         else:
-            src = Path(name.replace("@loader_path", str(source.parent)))
-            require(src.is_absolute() and (src.is_relative_to(PREFIX) or
-                    src.is_relative_to("/opt/homebrew")), f"Unknown dependency {name}")
+            src = resolve_library(name, source, rpaths)
             target = frameworks / src.name
             add(src, target)
         return target
@@ -157,13 +176,15 @@ def package(bundle, smoke):
     while pending:
         source, target = pending.pop()
         flags = []
-        for kind, name in commands(target):
+        loads = list(commands(target))
+        rpaths = [name for kind, name in loads if kind == "RPATH"]
+        for kind, name in loads:
             if kind == "RPATH":
                 flags += ["-delete_rpath", name]
             elif kind == "ID_DYLIB":
                 flags += ["-id", "@rpath/" + str(target.relative_to(frameworks))]
             elif kind != "MINOS" and not name.startswith(SYSTEM):
-                dep = dependency(name, source)
+                dep = dependency(name, source, rpaths)
                 flags += ["-change", name, "@loader_path/" + os.path.relpath(dep, target.parent)]
         if flags:
             sp.run(["install_name_tool", *flags, target], check=True)

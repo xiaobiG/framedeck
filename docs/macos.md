@@ -153,4 +153,6 @@ python3 -B scripts/test-macos.py --decode-only --app "out/移动 校验/FrameDec
 
 [封装脚本](../scripts/package-macos.py)扫描 app/ 的 QML 导入，收集 Qt Basic 与必需插件，递归处理主程序、监督程序、FFmpeg、ffprobe、各插件与框架的 Mach-O 加载命令。保留 arm64，非系统依赖改用相对加载路径，移除开发路径并从内到外做本地临时签名。`--verify` 核查依赖清单、最低系统版本、符号链接、测试入口和严格签名。测试版需要显式加 `--smoke`，不可用该脚本将它打成普通 ZIP。独立包只需整体复制 .app，不要单独移动 Contents 下的文件。
 
+Qt 框架从项目内的 Qt SDK 收集。其他动态库使用 `@rpath` 时，脚本按引用方的 `LC_RPATH` 顺序查找，按原库位置展开 `@loader_path`。只接受实际位于 `.deps/macos/prefix/lib` 或 `/opt/homebrew` 下的文件。例如 FreeType 间接使用的 Brotli 会随应用一起复制。遇到 `Unknown dependency` 时，可用 `otool -L` 和 `otool -l` 核对报错库的依赖与搜索路径，再重新封装。
+
 本次最低版本由开发机和库共同决定，为 macOS 27.2。换 Mac 还要核对操作系统和架构。0.7.0 的窗口回归使用独立测试包，普通包另做解压、解码和启动验证。没有用第二台干净设备验证。公开发布前需另做全部依赖许可与对应源码核查、Developer ID 签名、公证和跨机验证。
