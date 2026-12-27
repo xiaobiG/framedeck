@@ -1,13 +1,34 @@
-# macOS 本机播放与剪辑
+# macOS 开发、封装与验收
 
-适用范围为 Apple Silicon。沿用 Qt Quick、MpvQt、libmpv、CXX-Qt 与 Rust。`build-macos/` 中的开发应用依赖本机 SDK 和 Homebrew。M4 增加了[独立封装](#独立封装)步骤，生成可移动的本地应用和可选 ZIP。只做临时签名，未公证。
+[返回首页](../README.md) · [播放及保存偏好](configuration.md) · [依赖来源](dependencies.md) · [独立封装](#独立封装)
+
+面向 Apple Silicon 的 0.7.0。Qt Quick 和 MpvQt 负责交互与播放，CXX-Qt 连接 Rust 媒体核心。开发应用依赖本机 SDK 和 Homebrew。需要在「应用程序」中使用时，先封装独立包。macOS 本地包未做 Developer ID 签名或公证。
 
 ## 从仓库根目录构建
 
-使用原生 arm64 终端，准备 Xcode、iconutil、Git、Python 3.9 以上、CMake 3.24 以上、Ninja、Meson、pkg-config、7zz、curl、tar、FFmpeg 和 ffprobe。编译 libmpv 要能通过 pkg-config 找到 FFmpeg 开发库、FreeType、HarfBuzz。样片生成需要 testsrc2、drawbox、libx264、10 位 libx265 和 AAC。首次准备需要网络。
+使用原生 arm64 终端，准备 Xcode、iconutil、Git、Python 3.9 以上、CMake 3.24 以上、Ninja、Meson、pkg-config、7zz、curl、tar、FFmpeg 和 ffprobe。编译 libmpv 要能通过 pkg-config 找到 FFmpeg 开发库、FreeType、HarfBuzz。建议使用 Homebrew 默认 arm64 前缀 `/opt/homebrew` 提供系统外的 FFmpeg 及其动态依赖。开发和验证环境使用 FFmpeg 9.0.2。样片生成需要 testsrc2、drawbox、anoisesrc、aeval、libx264、10 位 libx265、FLAC 和 AAC。首次准备需要网络。请先确认下列命令都成功。
 
 ```sh
-python3 scripts/build-macos.py --setup --smoke
+test "$(uname -m)" = arm64
+xcrun --show-sdk-path
+for tool in python3 cmake ninja meson pkg-config 7zz ffmpeg ffprobe iconutil; do
+    command -v "$tool" || exit 1
+done
+pkg-config --exists libavcodec libavformat libavutil libavfilter libswscale libswresample freetype2 harfbuzz
+```
+
+首次生成普通版的最短路径
+
+```sh
+python3 -B scripts/build-macos.py --setup
+python3 -B scripts/package-macos.py out/macOS/FrameDeck.app --zip
+open out/macOS/FrameDeck.app
+```
+
+可整体复制 `out/macOS/FrameDeck.app` 到「应用程序」。已有同名应用时先退出并备份。再次封装请使用新路径。仅改动项目源码时省略 `--setup`。以下是包含前台交互的开发验证流程。
+
+```sh
+python3 scripts/build-macos.py --smoke
 python3 scripts/test-macos.py
 python3 scripts/test-macos-workflow.py
 python3 scripts/build-macos.py
@@ -34,7 +55,7 @@ open build-macos/FrameDeck.app
 | 截图 | S 或中间两区右键 | 保存 JPG 或 PNG，并复制原始分辨率图像 |
 | 查看任务 | T | 返回、等待完成或取消退出。重新启动时只提示被中断的目录任务 |
 
-Mac 使用绝对路径保存目录进度。打开时上次指定的输出目录若已失效，会在下次保存前要求重选。双开时次实例使用临时模式。M3 起，工具由应用包内的 FrameDeckWatch 监督，通过管道感知主进程退出，工具和独立解码器均按应用包绝对路径启动。可用空间按目标卷的 statfs 结果计算。libc 沿用 Cargo.lock 中的 0.2.192。
+Mac 使用绝对路径保存目录进度。打开时上次指定的输出目录若已失效，会在下次保存前要求重选。双开时次实例使用临时模式。工具由应用包内的 FrameDeckWatch 监督，通过管道感知主进程退出，工具和独立解码器均按应用包绝对路径启动。可用空间按目标卷的 statfs 结果计算。libc 沿用 Cargo.lock 中的 0.2.192。
 
 ## 依赖与兼容处理
 
@@ -56,21 +77,22 @@ PLAY-07 首轮环境为 Apple M5、macOS 27.2.1、Xcode 27.3、FFmpeg 9.0.2、�
 
 2026-12-27 的完整前台测试中，1080p H.264 软件解码启动时渲染丢 2 帧，另两组实际使用 VideoToolbox，启动时均无掉帧。三组各约 5 秒的稳定区间内渲染和解码掉帧均为 0。12 次定位最大偏差为 0.10032 秒，1080p 自动解码完成 10 次全屏往返。后续签名测试版复测受焦点丢失阻塞，有一轮软件解码记录到 122 次渲染掉帧。单独的 `PASS steady playback` 仅检查音视频时钟。应检查掉帧计数，并确认每组最终均出现 `PASS playback`。普通版的独立解码验证与窗口自动化分别记录。
 
-## 第二阶段回归
+## 目录、偏好与成品回归
 
 [窗口专项](../scripts/test-macos-workflow.py)需要带测试入口的应用。在已登录的 Mac 上后台启动实际 Qt 窗口，使用独立的输出与数据库。脚本将新目录放在 `out/workflow` 或 `--output` 指定的根目录。测试不向其他应用发按键，不读写通用剪贴板。普通版可通过 `--decode-only` 复核独立解码和子进程回收。后者会在隔离目录保留一个中断的测试文件用于检查写入是否停止。
 
+- DATA-08 和 DATA-09 在独立进程间复核 37% 音量、静音、1.25 倍速、零值、损坏配置与临时模式。检查默认保存目录的选择、取消、恢复和重启后的实际副本。自动化使用 Qt 的文件夹对话框和合成的选择结果，系统原生面板需要另测。
 - DATA-07 验证目录拖入、隐藏项过滤、Launch Services 打开、临时列表隔离、双开、重启恢复、刷新和失效目录重选。
 - SAFE-09 使用 12 秒、24 fps 的二进制帧号和两条不同频率的测试音。逐帧解码成品，分别核对 120 帧和 24 帧、音频时长与频率、重复复制的摘要、截图帧号和独立 AppKit 粘贴板读回。
 - JOB-09 对两个待处理请求发送退出事件，分别验证返回、取消与等待。对未处理完的目录请求测试重新打开时只提示。另在工具写入中关闭管道，验证 FFmpeg 已退出，临时输出停止增长。
 
 2026-12-28 在同一台 M5 上通过以上三个专项。Rust 核心通过 39 项，备用解码另通过 1 项。Mac 的 AV1 测试样片使用 libsvtav1，10 位测试通过 setparams 写入并检查实际传递函数。FFmpeg 9.0.2 缺少 zscale，因此未运行两项依赖它的 HDR 回归。另三项需专用大素材或硬件的用例未执行。通用剪贴板跨应用粘贴、真实外置盘断开、物理按键和触控板、Intel Mac、Windows 及独立分发另行验证。
 
-## 第三阶段 · 胶片、编码和色彩
+## 胶片、编码和色彩
 
 ### 试用与快捷键
 
-- 从首页点播放图标，或在「文件」菜单选「播放试剪样片」。[构建时绘制](../scripts/macos-art.cpp)的《暮光航线》为 12 秒、1600 × 900、24 fps，放在应用的 Resources 中。M3 无声，M4 在构建时用固定种子的粉红噪声和缓变增益合成轻声海浪。只在用户点击后加入临时列表。程序图标沿用 FrameDeck 原有徽记，在本地构建时按不同尺寸生成。
+- 从首页点播放图标，或在「文件」菜单选「播放试剪样片」。[构建时绘制](../scripts/macos-art.cpp)的《暮光航线》为 12 秒、1600 × 900、24 fps，放在应用的 Resources 中。在构建时用固定种子的粉红噪声和缓变增益合成轻声海浪。只在用户点击后加入临时列表。程序图标沿用 FrameDeck 原有徽记，在本地构建时按不同尺寸生成。
 - 选中视频后，顶部显示尺寸、编码和标称帧率。胶片条上的珊瑚色竖线是播放头，薄荷色两端是 A 和 B。悬停时先看带 ≈ 标记的邻近采样，停稳 65 毫秒后请求该时间的预览。时码是指针目标，实际起止帧由播放窗口确认。移动指针不改变播放位置，拖动时沿用原来的限频定位。
 - 使用 ⇧⌘B 隐藏或恢复缩略图。进入全屏时继续使用原有紧凑剪辑条。视频缩略图由 [AVFoundation 预览器](../app/previews.mm)按本地 URL 读取，支持旋转，HDR 缩略图使用系统的 SDR 显示结果。macOS 不能识别的容器或轨道可能只显示底色和时码，仍可通过 libmpv 播放与定位。
 - 胶片按宽度取 6 至 18 个样本。可见列表与悬停预览共用最多两个低优先级工作线程，近景预览优先。应用的缩略图缓存按文件身份、状态变更时间及采样位置区分，像素数据预算为 16 MiB。Qt 纹理、解码器和图形驱动另占内存。不生成磁盘缩略图或全片代理文件。
@@ -105,7 +127,7 @@ python3 -B scripts/compare-macos.py "$RUN" --output out/measurements
 
 2026-12-28 的 Mac 测试版中，已核对内置试剪片、编号片和 4K HEVC 的窗口。PQ 保留使用 hevc_videotoolbox，HLG 保留时试编码未通过并改用 libx265。两者的 SDR 映射均实际用到了 h264_videotoolbox。对照结果仅代表本机特定合成素材，不代表显示器的 HDR 呈现，也不代表任意长片或不同 Mac 的性能。
 
-## 第四阶段 · 波形与剪辑边界
+## 波形与剪辑边界
 
 1. 在时间轴上竖向滚动，以指针所指时间为中心缩放，横向滚动平移。⌘= 和 ⌘− 以可见播放头为中心缩放。也可点左侧的加减号，最小可见时长为 0.25 秒，短于此值时保留全片。放大后拖底部滑块平移视野，不改变播放位置。点倍率、「全片」或按 ⇧⌘0 复位。
 2. 用 [ 和 ] 标记后点「选区」放大，拖 A 或 B 的字母手柄。拖动只看候选画面与时码，按 Esc 或切出应用放弃。松开后停止区间循环并暂停，按 libmpv 确认的实际帧时间写入。落在另一边界的同一帧、交叉、定位被取代或超时都保留原值。A 包含，B 排除，B 可以拖至片尾。切换视频时清空选区、倍率和峰值。
@@ -131,4 +153,4 @@ python3 -B scripts/test-macos.py --decode-only --app "out/移动 校验/FrameDec
 
 [封装脚本](../scripts/package-macos.py)扫描 app/ 的 QML 导入，收集 Qt Basic 与必需插件，递归处理主程序、监督程序、FFmpeg、ffprobe、各插件与框架的 Mach-O 加载命令。保留 arm64，非系统依赖改用相对加载路径，移除开发路径并从内到外做本地临时签名。`--verify` 核查依赖清单、最低系统版本、符号链接、测试入口和严格签名。测试版需要显式加 `--smoke`，不可用该脚本将它打成普通 ZIP。独立包只需整体复制 .app，不要单独移动 Contents 下的文件。
 
-本次最低版本由开发机和库共同决定，为 macOS 27.2。换 Mac 还要核对操作系统和架构。M4 的窗口回归使用独立测试包，普通包另做解压、解码和启动验证。没有用第二台干净设备验证。公开发布前需另做全部依赖许可与对应源码核查、Developer ID 签名、公证和跨机验证。
+本次最低版本由开发机和库共同决定，为 macOS 27.2。换 Mac 还要核对操作系统和架构。0.7.0 的窗口回归使用独立测试包，普通包另做解压、解码和启动验证。没有用第二台干净设备验证。公开发布前需另做全部依赖许可与对应源码核查、Developer ID 签名、公证和跨机验证。

@@ -1,8 +1,8 @@
 # 构建、测试与发布
 
-## macOS 本机开发版
+## macOS · Apple Silicon
 
-Apple Silicon 的播放、剪辑和恢复验证见[本地构建与测试](macos.md)。开发构建依赖本机动态库。完成普通构建后可用 `python3 -B scripts/package-macos.py out/M4/FrameDeck.app --zip` 生成本地 arm64 应用和 ZIP，目标路径必须尚未使用。当前发布流程仅生成 Windows 绿色包。
+Apple Silicon 的播放、剪辑和恢复验证见[本地构建与测试](macos.md)。开发构建依赖本机动态库。完成普通构建后可用 `python3 -B scripts/package-macos.py out/macOS/FrameDeck.app --zip` 生成本地 arm64 应用和 ZIP，目标路径必须尚未使用。当前发布流程仅生成 Windows 绿色包。
 
 ## Windows 构建环境
 
@@ -19,7 +19,7 @@ Apple Silicon 的播放、剪辑和恢复验证见[本地构建与测试](macos.
 - `build.ps1` 默认生成不带测试入口的 Release 程序。开发目录依赖当前环境。分发只使用完整绿色包。
 - 网络中断后重新执行 setup。若哈希不匹配，先核对来源并移走对应下载缓存，不能跳过校验。切换 SDK 或仓库位置时建议从新的工作目录重新构建。
 
-## 开发回归
+## Windows 开发回归
 
 ```powershell
 . ./scripts/env.ps1
@@ -43,7 +43,7 @@ cargo test --locked -p framedeck-core --test decoder -- --ignored
 
 这些测试会打开独立窗口。任务恢复测试会中断自己的测试进程。使用隔离数据与合成视频，不要传入个人资料。
 
-## 绿色包
+## Windows 绿色包
 
 ```powershell
 ./scripts/portable.ps1

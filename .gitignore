@@ -14,6 +14,11 @@
 *.mov
 __pycache__/
 /.scratch/
+.DS_Store
+*.app/
+*.dSYM/
+*.dmg
+*.xcuserstate
 /.idea/
 /.vscode/
 **/Data/

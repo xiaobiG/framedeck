@@ -1,4 +1,6 @@
 """Check the staged source tree, documentation and QA references without printing private data."""
+import ast
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -38,10 +40,18 @@ def check_sources(paths):
         check(allowed.match(path) and p.is_file() and not p.is_symlink(), "Unexpected tracked path")
         check(not re.search(r"(?i)(?:^|/)(?:Data|Clips|\.deps|\.env|build|out|target)(?:/|$)", path),
               "Generated or private directory in index")
+        if path == "docs/images/macos.png":
+            # Only the reviewed, in-app demo capture is exempt from UTF-8 checks.
+            check(hashlib.sha256(p.read_bytes()).hexdigest() ==
+                  "5e7b0b3c84ecaa582899d5b1ce9a0a14b9f70fdfdead0d3b190fcbc2b141eaed",
+                  "Review the demo capture and PNG metadata before replacing it")
+            continue
         check(path == "app/previews.mm" or p.suffix.lower() in {".cpp", ".h", ".in", ".rs", ".ps1", ".qml", ".py", ".toml",
                                    ".txt", ".md", ".yml", ".lock", ""}, "Review unexpected file type")
         content = read(path)
         check("\0" not in content and not private.search(content), f"Review possible private data in {path}")
+        if p.suffix == ".py":
+            ast.parse(content, filename=path)
         if p.suffix == ".md":
             for link in re.findall(r"\]\(([^)]+)\)", content):
                 if not link.startswith(("https://", "#")):
@@ -105,4 +115,7 @@ def check_matrix():
 
 if __name__ == "__main__":
     check_sources(set(git("ls-files", "-z").decode().strip("\0").split("\0")))
+    version = re.search(r"project\(FrameDeck VERSION (\d+\.\d+\.\d+) ", read("CMakeLists.txt"))
+    check(version and any(line.startswith("## " + version[1] + " ")
+                          for line in read("CHANGELOG.md").splitlines()), "Missing changelog entry")
     check_matrix()

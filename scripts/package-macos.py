@@ -113,7 +113,7 @@ def package(bundle, smoke):
     shutil.copyfile(SOURCE / "Info.plist", contents / "Info.plist")
     for name in ("FrameDeck.icns", "暮光航线.mp4"):
         shutil.copyfile(SOURCE / "Resources" / name, resources / name)
-    for notice in ("LICENSE", "docs/dependencies.md", "docs/macos.md"):
+    for notice in ("LICENSE", "docs/dependencies.md", "docs/macos.md", "docs/configuration.md"):
         shutil.copyfile(ROOT / notice, resources / Path(notice).name)
     (resources / "qt.conf").write_text("[Paths]\nPlugins = PlugIns\nQmlImports = Resources/qml\n")
     mapping = {}
