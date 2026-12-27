@@ -185,6 +185,8 @@
 | U111 | Mac 缩放 | [tests/library.cpp](../tests/library.cpp) · [窗口检查](../scripts/test-macos-workflow.py) | `PASS wheel keeps cursor time`、`PASS overview pans without seeking`、`PASS absolute position in zoomed view`、`PASS switch resets timeline and peaks` |
 | U112 | Mac 波形 | [tests/library.cpp](../tests/library.cpp) · [样片生成](../scripts/test-macos-workflow.py) | `PASS real silence and changing peaks`、`PASS silent track collapsed`、`PASS hour peak budget and alignment`、`PASS second stream with delay and no stale peaks` |
 | U113 | Mac 手柄 | [tests/library.cpp](../tests/library.cpp) · [窗口及成品核验](../scripts/test-macos-workflow.py) | `PASS handle snaps to displayed frame`、`PASS drag cancelled`、`PASS VFR handle time`、`PASS same frame refused`、`PASS new seek cancels pending trim` |
+| U114 | Mac 预览偏好 | [tests/library.cpp](../tests/library.cpp) · [独立进程](../scripts/test-macos-workflow.py) | `PASS first clip uses persisted preview`、`PASS zero volume and default destination restored`、`PASS invalid preview values ignored`、`PASS temporary instance cannot overwrite saved preferences` |
+| U115 | Mac 默认目录 | [tests/library.cpp](../tests/library.cpp) · [副本核对](../scripts/test-macos-workflow.py) | `PASS cancel keeps default directory`、`PASS accept new default directory`、`PASS restored folder contains original demo bytes`、`PASS restore platform default` |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |

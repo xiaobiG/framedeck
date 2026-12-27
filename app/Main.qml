@@ -177,9 +177,11 @@ ApplicationWindow {
         if (active === temporary) player.clear()
     }
     function setOutput(path) {
+        if (!path) return
         userPickedOutput = true
         folder = path
-        library.destination(path)
+        // Empty storage means the platform default, which is created lazily.
+        library.destination(path === defaultClips ? "" : path)
     }
 
     Component.onCompleted: {
@@ -338,7 +340,7 @@ ApplicationWindow {
         }
         frozen = true
         advanceSource = advance
-        if (!folder) target.open()
+        if (!folder) target.pick()
         else enqueue()
     }
     function enqueue() {
@@ -410,7 +412,8 @@ ApplicationWindow {
     Preferences {
         id: prefsMenu
         destination: root.folder
-        onPickFolder: { prefsMenu.close(); target.open() }
+        onPickFolder: { prefsMenu.close(); target.pick() }
+        onResetFolder: root.setOutput(defaultClips)
         onOpenData: if (!player.showFolder(dataDirectory)) root.notify("无法打开数据目录")
         x: root.width - width - 18
         y: Math.max(4, Math.min(header.height + 6, root.height - height - 6))
@@ -430,7 +433,13 @@ ApplicationWindow {
     }
     FolderDialog {
         id: target
-        title: root.retryId >= 0 ? "为此任务选择新目录" : "选择保存目录"
+        objectName: "destinationPicker"
+        title: root.retryId >= 0 ? "为此任务选择新目录" : "选择默认保存目录"
+        function pick() {
+            const folder = player.folderUrl(root.folder)
+            if (folder.toString()) currentFolder = folder
+            open()
+        }
         onRejected: {
             exports.discard()
             root.frozen = false
@@ -456,7 +465,7 @@ ApplicationWindow {
                 Action { text: "添加视频…"; shortcut: "Ctrl+O"; enabled: !root.blocked; onTriggered: picker.open() }
                 Action { text: "打开目录…"; shortcut: "Ctrl+Shift+O"; enabled: !root.blocked; onTriggered: sourceDialog.open() }
                 Action { text: "播放试剪样片"; enabled: !root.blocked; onTriggered: root.playSample() }
-                Action { text: "更改保存目录…"; enabled: !root.blocked; onTriggered: target.open() }
+                Action { text: "选择默认保存目录…"; enabled: !root.blocked; onTriggered: target.pick() }
                 MenuSeparator {}
                 Action { text: "关闭窗口"; shortcut: "Ctrl+W"; onTriggered: root.close() }
             }
@@ -576,7 +585,7 @@ ApplicationWindow {
             DeckButton {
                 objectName: "settingsButton"
                 text: "设置 · " + root.prefs.formatName + (root.mac && root.width >= 1050 && root.prefs.hardware && root.prefs.output !== 2 ? "  硬编优先" : "")
-                quiet: true; tip: "切换输出格式、编码方式和画面操作"; onClicked: prefsMenu.open()
+                quiet: true; tip: "设置默认保存目录、输出格式和播放操作"; onClicked: prefsMenu.open()
             }
             DeckButton { text: "打开目录"; glyph: "open"; tip: "递归浏览视频   Ctrl + Shift + O"; onClicked: sourceDialog.open() }
             DeckButton { text: "添加视频"; glyph: "add"; tip: "添加到临时列表   Ctrl + O"; onClicked: picker.open() }
@@ -613,9 +622,13 @@ ApplicationWindow {
             objectName: "player"
             anchors.fill: parent
             onInitialized: {
+                player.restorePreview(root.prefs.volume, root.prefs.muted, root.prefs.speed)
                 root.rendererReady = true
                 root.playActive()
             }
+            onVolumeEdited: level => root.prefs.volume = level
+            onMuteEdited: mute => root.prefs.muted = mute
+            onSpeedEdited: speed => root.prefs.speed = speed
             onReachedEnd: if (root.active.current === player.source) root.choose(root.active.nextAtEnd(), true)
             onFrameReady: {
                 if (!root.frameDestination) frameFolder.open()
@@ -939,7 +952,7 @@ ApplicationWindow {
                                    "     掉帧  " + (player.drops + player.decoderDrops)) : "↑ ↓   切换视频      F   全屏"
             }
             Item { visible: dock.width < 980 && !root.pending; Layout.fillWidth: true }
-            DeckButton { quiet: true; glyph: "open"; text: dock.compact ? "" : root.folder ? "更改目录" : "保存到"; tip: root.folder || "选择保存目录"; onClicked: target.open() }
+            DeckButton { quiet: true; glyph: "open"; text: dock.compact ? "" : root.folder ? "更改目录" : "保存到"; tip: root.folder || "选择保存目录"; onClicked: target.pick() }
             DeckButton { objectName: "copySource"; quiet: true; glyph: "copy"; text: dock.compact ? "" : "复制"; tip: root.mac ? "复制原文件   ⇧⌘E / F4" : "复制原文件   F4"; enabled: root.media && !player.busy; onClicked: root.quick(true) }
             DeckButton { objectName: "quickClip"; glyph: "cut"; primary: !root.mac || !root.selectedRange; text: "快速片段"; keyHint: "G"; tip: root.prefs.formatName + " · 前 2 秒与后 3 秒，优先对齐关键帧直拷"; enabled: root.canClip; onClicked: root.quick() }
             DeckButton { objectName: "tasksButton"; glyph: "tasks"; text: root.pending ? "任务 " + root.pending : "任务"; tip: "文件任务   T"; onClicked: root.taskOpen = !root.taskOpen }
@@ -1019,7 +1032,7 @@ ApplicationWindow {
         onLocate: path => root.revealFile(path)
         onRetarget: taskId => {
             root.retryId = taskId
-            target.open()
+            target.pick()
         }
     }
     Dialog {

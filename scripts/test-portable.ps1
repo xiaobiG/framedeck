@@ -1,7 +1,13 @@
 # Standalone acceptance test. Use only a trusted local FrameDeck archive.
 # Compatible with Windows PowerShell 5.1 and pwsh. No SDK, Python or system FFmpeg needed.
-param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.6.0-win64-portable.zip", [switch]$WebmSource)
+param([string]$Archive, [switch]$WebmSource)
 $ErrorActionPreference = 'Stop'
+if (!$Archive) {
+    $project = Get-Content -LiteralPath "$PSScriptRoot/../CMakeLists.txt" -Raw
+    $version = [regex]::Match($project, 'project\(FrameDeck VERSION (\d+\.\d+\.\d+) ').Groups[1].Value
+    if (!$version) { throw 'Unable to determine the FrameDeck version, pass -Archive explicitly.' }
+    $Archive = "$PSScriptRoot/../out/FrameDeck-$version-win64-portable.zip"
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = (Resolve-Path -LiteralPath $Archive).Path
 $hash = (Get-FileHash -LiteralPath $zip).Hash

@@ -103,6 +103,7 @@ def main():
     info = bundle / "Contents/Info.plist"
     metadata = plistlib.loads(info.read_bytes())
     metadata["CFBundleIconFile"] = "FrameDeck.icns"
+    metadata["NSHumanReadableCopyright"] = "© FrameDeck Contributors · GPL-3.0-or-later"
     metadata["CFBundleDocumentTypes"] = [{
         "CFBundleTypeName": "Video", "CFBundleTypeRole": "Viewer",
         "LSHandlerRank": "Alternate",

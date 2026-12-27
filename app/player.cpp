@@ -111,6 +111,10 @@ QString Player::localPath(const QUrl &url) const {
     return url.isLocalFile() ? QDir::fromNativeSeparators(url.toLocalFile()) : QString();
 }
 
+QUrl Player::folderUrl(const QString &path) const {
+    return isDirectory(path) ? QUrl::fromLocalFile(path) : QUrl();
+}
+
 bool Player::isDirectory(const QString &path) const {
     return QDir::isAbsolutePath(path) && QFileInfo(path).isDir();
 }
@@ -288,14 +292,28 @@ void Player::step(bool forward) {
     command({forward ? "frame-step" : "frame-back-step"});
 }
 
+void Player::restorePreview(int volume, bool mute, double speed) {
+    // All of these and loadfile use the same ordered mpv command queue.
+    // Initial mpv observations are for display only, never preference writes.
+    setProperty("mute", mute);
+    setProperty("volume", qBound(0, volume, 100));
+    setProperty("speed", std::isfinite(speed) && speed >= .1 && speed <= 4 ? speed : 1.);
+}
+
 void Player::setSpeed(double rate) {
-    if (std::isfinite(rate) && rate >= 0.1 && rate <= 4)
-        setProperty("speed", rate);
+    if (!std::isfinite(rate) || rate < 0.1 || rate > 4) return;
+    setProperty("speed", rate);
+    emit speedEdited(rate);
 }
 
 void Player::setVolume(int level) {
-    setProperty("volume", qBound(0, level, 100));
-    if (level > 0 && m_muted) setProperty("mute", false);
+    level = qBound(0, level, 100);
+    setProperty("volume", level);
+    emit volumeEdited(level);
+    if (level > 0 && m_muted) {
+        setProperty("mute", false);
+        emit muteEdited(false);
+    }
 }
 
 void Player::adjustVolume(int delta) {
@@ -304,7 +322,9 @@ void Player::adjustVolume(int delta) {
 }
 
 void Player::toggleMute() {
-    command({"cycle", "mute"});
+    const bool mute = !getProperty("mute").toBool();
+    setProperty("mute", mute);
+    emit muteEdited(mute);
 }
 
 QString Player::defaultClips() {

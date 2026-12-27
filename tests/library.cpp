@@ -101,6 +101,66 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
 #ifdef Q_OS_MACOS
     auto *envelope = qobject_cast<Waveform *>(qmlContext(w)->contextProperty("audioEnvelope").value<QObject *>());
     if (!envelope) return 190;
+    auto previewIs = [&](int level, bool mute, double speed) {
+        return p->soundLevel()==level && p->muted()==mute && p->playbackSpeed()==speed &&
+               p->getProperty("volume").toInt()==level && p->getProperty("mute").toBool()==mute &&
+               p->getProperty("speed").toDouble()==speed;
+    };
+    if (phase.startsWith("mac-pref-")) {
+        const auto defaultFolder = dir.filePath("Clips");
+        if (phase == "mac-pref-corrupt")
+            return wait([&]{return previewIs(100,false,1);}, "invalid preview values ignored") ? 0 : 121;
+        if (phase == "mac-pref-zero")
+            return wait([&]{return previewIs(0,false,1) && prop("folder")==defaultFolder;},
+                        "zero volume and default destination restored") ? 0 : 122;
+        if (phase == "mac-pref-read") {
+            if (!wait([&]{return previewIs(37,true,1.25) && prop("folder")==output;},
+                      "stored preview and output before playback")) return 123;
+            if (!click("playDemo") || !wait([&]{return p->position()>.08 && previewIs(37,true,1.25);},
+                      "first clip uses persisted preview")) return 124;
+            if (!click("copySource") || !wait([&]{return !prop("pending").toInt() &&
+                QFileInfo::exists(output+"/暮光航线.mp4");}, "save uses selected directory")) return 125;
+            if (!click("settingsButton") || !wait([&]{return findVisible(w->contentItem(),"resetDestination");},
+                    "destination settings visible")) return 126;
+            QTest::qWait(120);
+            if (!click("resetDestination") || !check(prop("folder")==defaultFolder, "restore platform default") ||
+                !click("closePreferences")) return 127;
+            p->setVolume(18);
+            if (!wait([&]{return previewIs(18,false,1.25);}, "positive volume unmutes")) return 128;
+            p->setSpeed(1);
+            p->setVolume(0);
+            return wait([&]{return previewIs(0,false,1);}, "set zero volume before quit") ? 0 : 129;
+        }
+        if (phase != "mac-pref-write" ||
+            !wait([&]{return previewIs(100,false,1) && prop("folder")==defaultFolder;}, "first run defaults"))
+            return 130;
+        if (!click("playDemo") || !wait([&]{return p->position()>.04;}, "playing preference fixture") ||
+            !click("volumeControl") || !wait([&]{return std::abs(p->soundLevel()-50)<=2;}, "volume slider")) return 131;
+        p->setVolume(37);
+        if (!click("speedControl") || !wait([&]{return findVisible(w->contentItem(),"speed_1.25");},
+            "rate list")) return 132;
+        QTest::qWait(120);
+        if (!click("speed_1.25") || !click("muteControl") ||
+            !wait([&]{return previewIs(37,true,1.25);}, "custom volume, mute and speed")) return 133;
+        auto *picker = w->findChild<QObject *>("destinationPicker");
+        if (!picker || !click("settingsButton")) return 134;
+        QTest::qWait(200);
+        capture("settings");
+        w->resize(860,530);
+        QTest::qWait(180);
+        capture("settings-small");
+        if (!click("advanced")) return 135;
+        QTest::qWait(180);
+        capture("settings-advanced");
+        if (!click("chooseDestination") || !wait([&]{return picker->property("visible").toBool();},
+            "open directory picker from preferences")) return 136;
+        if (!QMetaObject::invokeMethod(picker,"reject") || !wait([&]{return !prop("blocked").toBool() &&
+            prop("folder")==defaultFolder;}, "cancel keeps default directory")) return 137;
+        // Supply a synthetic folder to the real QML acceptance handler.
+        if (!picker->setProperty("selectedFolder",QUrl::fromLocalFile(output)) ||
+            !QMetaObject::invokeMethod(picker,"accepted")) return 138;
+        return check(prop("folder")==output, "accept new default directory") ? 0 : 139;
+    }
     auto *bar = findVisible(w->contentItem(), "scrubber");
     auto timeline = [&](const char *name) { return bar->property(name).toDouble(); };
     auto wheel = [&](double u, QPoint pixel, QPoint angle) {
@@ -266,9 +326,11 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         return open(root) && wait([&] {return at(second) && p->paused() &&
             std::abs(p->position()-6.25)<.06;}, "select available directory again") ? 0 : 237;
     }
-    if (phase == "mac-locked")
+    if (phase == "mac-locked") {
+        p->setVolume(83);
         return check(w->title().contains("临时模式") && !prop("media").toBool(),
                      "second instance uses temporary storage") ? 0 : 220;
+    }
     if (phase == "mac-recover") {
         if (!wait([&] {return prop("taskOpen").toBool() && prop("taskCount").toInt()==1 &&
             !prop("pending").toInt();}, "interrupted job requires manual action")) return 221;
@@ -985,6 +1047,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
             "restore mode and output, exclude temporary files")) return 9;
 #ifdef Q_OS_MACOS
         if (phase == "mac-resume") {
+            if (!wait([&]{return previewIs(100,true,1.5);}, "restored directory preview controls")) return 141;
             QProcess other;
             other.start("/usr/bin/open", {"-n", "-g", "-W", QCoreApplication::applicationDirPath()+"/../..",
                         "--env", "FRAMEDECK_SMOKE_DIR="+dir.absolutePath(),

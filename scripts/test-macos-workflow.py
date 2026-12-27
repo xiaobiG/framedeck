@@ -143,6 +143,21 @@ def check_exit(app, work, first):
             require(db.execute("SELECT count(*) FROM unfinished").fetchone()==(0,), phase + " journal")
 
 
+def check_preferences(app, work):
+    prefs = work / "preferences"
+    (prefs / "Clips").mkdir(parents=True)
+    (prefs / "保存 目标").mkdir()
+    launch(app, prefs, "mac-pref-write", "PASS accept new default directory")
+    launch(app, prefs, "mac-pref-read", "PASS set zero volume before quit")
+    launch(app, prefs, "mac-pref-zero", "PASS zero volume and default destination restored")
+    require(digest(prefs / "保存 目标/暮光航线.mp4") == digest(app / "Contents/Resources/暮光航线.mp4"),
+            "restored folder contains original demo bytes")
+    invalid = work / "invalid"
+    invalid.mkdir()
+    (invalid / "preferences.ini").write_text("[General]\nvolume=200\nmuted=bad\nspeed=-1\n")
+    launch(app, invalid, "mac-pref-corrupt", "PASS invalid preview values ignored")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, default=ROOT / "build-macos/FrameDeck.app")
@@ -158,6 +173,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=args.output.resolve(), prefix="edit-"))
     print(work, flush=True)
+    check_preferences(app, work)
     library = work / "素材 库"
     first = library / "01 中文/同名.mp4"
     second = library / "02 第二组/同名.mp4"
@@ -177,6 +193,8 @@ def main():
     sources = {path: digest(path) for path in work.rglob("*.mp4")}
     launch(app, work, "mac-workflow", "PASS quit with temporary list active")
     launch(app, work, "mac-resume", "PASS refresh keeps current position")
+    require("volume=83" not in (work / "preferences.ini").read_text(),
+            "temporary instance cannot overwrite saved preferences")
     require(all(digest(path) == saved for path, saved in sources.items()), "unchanged inputs")
     check_results(ffmpeg, work, second, output)
     launch(app, work, "mac-finder", "PASS Launch Services opened the video", work / "临时 B/同名.mp4")

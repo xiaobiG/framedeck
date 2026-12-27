@@ -1,8 +1,10 @@
 # 设计与回归矩阵
 
-面向 FrameDeck Desktop 0.6.0。按模块找到入口和约束，再用相同前缀定位[逐项用例](qa-cases.md)和[自动化证据](qa-evidence.md)。本文的优先级与联测范围是给维护者的建议。
+面向 FrameDeck Desktop 0.7.0。按模块找到入口和约束，再用相同前缀定位[逐项用例](qa-cases.md)和[自动化证据](qa-evidence.md)。本文的优先级与联测范围是给维护者的建议。
 
 ## 怎样选用例
+
+修改[播放与保存偏好](../app/Preferences.qml)时，运行 DATA-08、DATA-09、DATA-07 和 SAFE-09。跨进程核对预览音量、静音、倍速和默认目录，分别验证临时实例、失效路径与原音导出。Mac 测试使用 Qt 文件夹对话框及合成路径，系统原生面板与 Windows 另做人工确认。
 
 macOS 首轮先跑[播放专项](macos.md)，对应 PLAY-07、SEEK-01、RANGE-01、UI-03 的相关步骤和 OUT-06。窗口自动化覆盖范围与人工未测项分开记录，保留 Windows 基线。
 

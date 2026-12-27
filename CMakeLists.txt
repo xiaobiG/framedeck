@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(FrameDeck VERSION 0.6.0 LANGUAGES CXX)
+project(FrameDeck VERSION 0.7.0 LANGUAGES CXX)
 # Some MSVC/CMake combinations read UTF-8 /showIncludes as GBK. With an
 # incorrect prefix Ninja silently reuses stale objects after header changes.
 if(MSVC AND CMAKE_CL_SHOWINCLUDES_PREFIX MATCHES "^娉ㄦ剰:")

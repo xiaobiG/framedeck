@@ -61,6 +61,7 @@ public:
     Q_INVOKABLE void moveMark(bool end, double seconds);
     Q_INVOKABLE void resetSelection();
     Q_INVOKABLE void toggleLoop();
+    Q_INVOKABLE void restorePreview(int volume, bool mute, double speed);
     Q_INVOKABLE void setSpeed(double rate);
     Q_INVOKABLE void setVolume(int level);
     Q_INVOKABLE void adjustVolume(int delta);
@@ -74,6 +75,7 @@ public:
     Q_INVOKABLE void saveFrame(const QString &directory, bool png);
     void shutdown();
     Q_INVOKABLE QString localPath(const QUrl &url) const;
+    Q_INVOKABLE QUrl folderUrl(const QString &path) const;
     Q_INVOKABLE bool isDirectory(const QString &path) const;
     Q_INVOKABLE bool showFolder(const QString &path) const;
 
@@ -85,6 +87,9 @@ signals:
     void frameReady();
     void frameSaved(QString message);
     void controlsChanged();
+    void volumeEdited(int level);
+    void muteEdited(bool mute);
+    void speedEdited(double speed);
     void selectionChanged();
     void problem(QString description);
     void initialized();

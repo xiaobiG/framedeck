@@ -100,6 +100,8 @@ def qml(contents, add):
 
 def package(bundle, smoke):
     require(not bundle.exists() and not bundle.is_symlink(), "Destination already exists")
+    cache = (ROOT / "build-macos/CMakeCache.txt").read_text().splitlines()
+    require("CMAKE_BUILD_TYPE:STRING=Release" in cache, "Rebuild using the Release configuration")
     binary = SOURCE / "MacOS/FrameDeck"
     require(("QtTest.framework" in output("otool", "-L", binary)) == smoke,
             "Build the requested regular or --smoke app first")
@@ -177,6 +179,8 @@ def package(bundle, smoke):
 def verify(bundle, smoke):
     contents = bundle / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
+    require(info["CFBundleIdentifier"] == "io.github.xiaobig.FrameDeck" and
+            info["CFBundleShortVersionString"] == info["CFBundleVersion"], "Unexpected app identity")
     minimum = tuple(map(int, info["LSMinimumSystemVersion"].split("."))) + (0,)
     files = set()
     for path in contents.rglob("*"):

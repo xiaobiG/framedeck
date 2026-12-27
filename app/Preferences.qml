@@ -8,11 +8,12 @@ Popup {
     focus: true
     modal: true
     dim: false
-    width: 416
-    padding: 16
+    width: 450
+    padding: 14
     property alias options: prefs
     signal openData()
     signal pickFolder()
+    signal resetFolder()
     required property string destination
     property bool advanced: false
     onClosed: advanced = false
@@ -28,6 +29,9 @@ Popup {
         property bool filmstrip: true
         property bool smart: true
         property int output: 0
+        property int volume: 100
+        property bool muted: false
+        property real speed: 1
         readonly property string formatName: ["MP4", "MKV", "WebM"][output]
         property real dockX: 0.5
         property real dockY: -1
@@ -40,27 +44,55 @@ Popup {
     Component.onCompleted: {
         if (!persistentData) return
         const store = settingsFactory.createObject(menu)
-        for (const key of ["automatic", "rescue", "zones", "introduced", "png", "sdr", "hardware", "filmstrip", "smart", "output", "dockX", "dockY"]) {
+        for (const key of ["automatic", "rescue", "zones", "introduced", "png", "sdr", "hardware",
+                           "filmstrip", "smart", "output", "dockX", "dockY", "volume", "muted", "speed"]) {
             const value = store.value(key, prefs[key])
+            const number = Number(value)
             if (typeof prefs[key] === "boolean") prefs[key] = value === true || value === "true"
-            else if (key === "output") prefs.output = [0, 1, 2].includes(Number(value)) ? Number(value) : 0
-            else if (isFinite(Number(value))) prefs[key] = Number(value)
+            else if (key === "output") prefs.output = [0, 1, 2].includes(number) ? number : 0
+            else if (key === "volume") prefs.volume = Number.isInteger(number) && number >= 0 && number <= 100 ? number : 100
+            else if (key === "speed") prefs.speed = number >= .1 && number <= 4 ? number : 1
+            else if (isFinite(number)) prefs[key] = number
             prefs[key + "Changed"].connect(() => store.setValue(key, prefs[key]))
         }
     }
     background: Rectangle { color: "#20232c"; radius: 14; border.color: "#414450" }
     contentItem: ColumnLayout {
-        spacing: 7
+        spacing: 5
         RowLayout {
-            Text { text: "画面与导出"; color: "white"; font { pixelSize: 17; weight: Font.DemiBold } Layout.fillWidth: true }
+            Text { text: "播放与导出"; color: "white"; font { pixelSize: 17; weight: Font.DemiBold } Layout.fillWidth: true }
             DeckButton {
                 text: persistentData ? "数据目录" : "临时模式"
                 quiet: true
                 tip: persistentData ? dataDirectory : "数据目录不可写或已被占用，本次不保存进度和偏好"
                 onClicked: if (persistentData) menu.openData()
             }
-            DeckButton { glyph: "close"; quiet: true; onClicked: menu.close() }
+            DeckButton { objectName: "closePreferences"; glyph: "close"; quiet: true; tip: "关闭设置"; onClicked: menu.close() }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            Text { text: "默认保存目录"; font.pixelSize: 14; color: "#d6d9e2"; Layout.fillWidth: true }
+            DeckButton {
+                objectName: "resetDestination"
+                text: "恢复默认"; quiet: true; enabled: menu.destination !== defaultClips
+                tip: defaultClips; onClicked: menu.resetFolder()
+            }
+            DeckButton {
+                objectName: "chooseDestination"
+                text: "选择目录…"; glyph: "open"
+                tip: "用于新片段、原片副本和截图"; onClicked: menu.pickFolder()
+            }
+        }
+        Text {
+            objectName: "currentDestination"
+            text: menu.destination || "上次的目录不可用，请重新选择"
+            textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true
+            color: menu.destination ? "#81e6cf" : "#ffb38a"; font.pixelSize: 13
+            ToolTip.visible: !!menu.destination && locationHover.hovered
+            ToolTip.text: menu.destination
+            HoverHandler { id: locationHover }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#393c47" }
         component Option: RowLayout {
             id: line
             required property string label
@@ -88,7 +120,7 @@ Popup {
             color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3; visible: !menu.advanced
         }
         Option { label: "截图   S"; key: "png"; off: "JPG"; on: "PNG"; visible: !menu.advanced }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#393c47" }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#393c47"; visible: !menu.advanced }
         RowLayout {
             Layout.fillWidth: true
             Text { text: Qt.platform.os === "osx" ? "输出   G / ⌘E" : "输出   G / F5"; color: "#d6d9e2"; font.pixelSize: 14; Layout.fillWidth: true }
@@ -105,14 +137,7 @@ Popup {
             }
         }
         Option { label: "剪辑策略"; key: "automatic"; off: "手动确认"; on: "自动处理" }
-        RowLayout {
-            Layout.fillWidth: true
-            Text {
-                text: menu.destination ? "保存到   " + menu.destination : "保存时选择目录"; textFormat: Text.PlainText
-                color: "#c1c6d5"; font.pixelSize: 13; elide: Text.ElideMiddle; Layout.fillWidth: true
-            }
-            DeckButton { text: "更改目录"; quiet: true; onClicked: menu.pickFolder() }
-        }
+        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: (Qt.platform.os === "osx" || menu.advanced) && prefs.output !== 2 }
         Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap; visible: !menu.advanced
             text: (prefs.automatic ? "沿用播放音轨，长关键帧自动转码。" +
@@ -130,8 +155,7 @@ Popup {
             onClicked: menu.advanced = !menu.advanced
         }
         Option { label: "色彩"; key: "sdr"; off: "优先保留"; on: "兼容 SDR"; visible: menu.advanced }
-        Option { label: "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑"; visible: menu.advanced }
-        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: (Qt.platform.os === "osx" || menu.advanced) && prefs.output !== 2 }
+        Option { label: Qt.platform.os === "osx" ? "精剪   ⌘E" : "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑"; visible: menu.advanced }
         Option { label: "最后尝试"; key: "rescue"; off: "严格输出"; on: "抢救片段"; visible: menu.advanced && prefs.automatic }
         Text {
             visible: menu.advanced

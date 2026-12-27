@@ -54,6 +54,10 @@ int main(int argc, char *argv[]) {
         return decodeFragment(worker.arguments());
     }
 #ifdef Q_OS_MACOS
+#ifdef FRAMEDECK_SMOKE
+    if (qEnvironmentVariable("FRAMEDECK_LIBRARY_TEST") == "mac-pref-write")
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+#endif
     // The macOS default is legacy OpenGL 2.1. MpvQt renders into Qt's FBO.
     auto format = QSurfaceFormat::defaultFormat();
     format.setVersion(4, 1);

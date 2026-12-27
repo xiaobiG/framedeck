@@ -1,6 +1,12 @@
 # Generate an optional, machine-local offline test. Never map the project or a user's Data directory.
-param([string]$Archive = "$PSScriptRoot/../out/FrameDeck-0.6.0-win64-portable.zip")
+param([string]$Archive)
 $ErrorActionPreference = 'Stop'
+if (!$Archive) {
+    $project = Get-Content -LiteralPath "$PSScriptRoot/../CMakeLists.txt" -Raw
+    $version = [regex]::Match($project, 'project\(FrameDeck VERSION (\d+\.\d+\.\d+) ').Groups[1].Value
+    if (!$version) { throw 'Unable to determine the FrameDeck version, pass -Archive explicitly.' }
+    $Archive = "$PSScriptRoot/../out/FrameDeck-$version-win64-portable.zip"
+}
 $zip = (Resolve-Path -LiteralPath $Archive).Path
 $dir = Split-Path -Parent $zip
 $folder = Join-Path $dir ("sandbox-" + [guid]::NewGuid().ToString('N').Substring(0,12))
