@@ -126,7 +126,11 @@ fn default_mp4_matrix() {
         ),
         (
             "14.mp4",
-            "-c:v libaom-av1 -usage realtime -cpu-used 8 -g 48 -c:a aac",
+            if cfg!(target_os = "macos") {
+                "-c:v libsvtav1 -preset 12 -svtav1-params lp=2 -g 48 -c:a aac"
+            } else {
+                "-c:v libaom-av1 -usage realtime -cpu-used 8 -g 48 -c:a aac"
+            },
         ),
         ("15.mov", "-c:v libx264 -g 48 -c:a pcm_s16le"),
         ("16.mp4", "-c:v libx264 -g 48 -c:a libopus"),

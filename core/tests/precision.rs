@@ -348,7 +348,9 @@ fn tagged_ten_bit_sdr_is_preserved_and_incomplete_hdr_is_rejected() {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=size=160x96:rate=24:duration=1",
+                // FFmpeg 9 propagates the source frame's transfer characteristic
+                // to x265 even when the output has an explicit -color_trc.
+                &format!("testsrc2=size=160x96:rate=24:duration=1,setparams=color_trc={transfer}"),
                 "-pix_fmt",
                 "yuv420p10le",
                 "-c:v",
@@ -362,6 +364,20 @@ fn tagged_ten_bit_sdr_is_preserved_and_incomplete_hdr_is_rejected() {
             .status()
             .unwrap()
             .success());
+        let tags = Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=color_transfer",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(tags.status.success());
+        assert_eq!(String::from_utf8_lossy(&tags.stdout).trim(), transfer);
         let result = clip(&path, 0.25, 0.75).run();
         if transfer == "bt709" {
             let out = result.unwrap();

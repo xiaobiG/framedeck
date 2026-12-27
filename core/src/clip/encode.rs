@@ -4,6 +4,18 @@ use crate::task::{CANCELLED, NO_SPACE};
 use serde_json::Value;
 use std::process::Command;
 
+// The macOS tools use FFmpeg 9's perceptual tone and gamut mapping. The
+// default relative-colorimetric intent clips highlights above SDR white.
+#[cfg(target_os = "macos")]
+pub(super) const HDR_FILTER: &str = concat!(
+    "scale=out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709:",
+    "out_range=tv:intent=perceptual,format=yuv420p,",
+    "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,",
+    "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,",
+    "sidedata=mode=delete:type=DYNAMIC_HDR_PLUS"
+);
+
+#[cfg(not(target_os = "macos"))]
 pub(super) const HDR_FILTER: &str = concat!(
     "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,",
     "tonemap=tonemap=mobius:desat=2,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,",
@@ -124,6 +136,10 @@ impl Metadata {
             let data: Value = probe(
                 path,
                 &[
+                    #[cfg(target_os = "macos")]
+                    "-threads",
+                    #[cfg(target_os = "macos")]
+                    "4",
                     "-select_streams",
                     &video.to_string(),
                     "-read_intervals",
@@ -166,6 +182,8 @@ impl Metadata {
 #[derive(Clone)]
 pub(super) struct Format {
     pub hevc: bool,
+    #[cfg(target_os = "macos")]
+    native_frames: bool,
     output: Output,
     pub ten: bool,
     pub hdr: bool,
@@ -281,6 +299,11 @@ impl Format {
         };
         Ok(Self {
             output: job.output,
+            #[cfg(target_os = "macos")]
+            native_frames: !tone_map
+                && matches!(input.codec_name.as_deref(), Some("h264" | "hevc"))
+                && matches!(input.pix_fmt.as_deref(), Some("yuv420p" | "yuv420p10le"))
+                && !(ten && job.compatible_sdr),
             hevc: (hevc || ten) && !tone_map && !job.compatible_sdr && job.output != Output::Webm,
             ten: ten && !tone_map && !job.compatible_sdr,
             hdr: hdr && !tone_map,
@@ -318,6 +341,20 @@ impl Format {
         }
     }
 
+    // Keep native frames on the VideoToolbox path when neither a filter
+    // nor a bit-depth conversion requires CPU-accessible pixel data.
+    #[cfg(target_os = "macos")]
+    pub(super) fn input(&self, ff: &mut Command, encoder: &str) {
+        if self.native_frames && encoder.ends_with("_videotoolbox") {
+            ff.args([
+                "-hwaccel",
+                "videotoolbox",
+                "-hwaccel_output_format",
+                "videotoolbox_vld",
+            ]);
+        }
+    }
+
     pub fn args(&self, ff: &mut Command, encoder: &str, full: bool) {
         ff.args(["-c:v", encoder]);
         if self.tone_map {
@@ -337,6 +374,12 @@ impl Format {
             "yuv420p10le"
         } else {
             "p010le"
+        };
+        #[cfg(target_os = "macos")]
+        let pixel = if self.native_frames && encoder.ends_with("_videotoolbox") {
+            "videotoolbox_vld"
+        } else {
+            pixel
         };
         ff.args(["-pix_fmt", pixel]);
         for (key, value) in [
@@ -381,6 +424,22 @@ impl Format {
                     params.push_str(&format!(":max-cll={light}"));
                 }
                 ff.args(["-preset", "medium", "-crf", "16", "-x265-params", &params]);
+            }
+            #[cfg(target_os = "macos")]
+            "h264_videotoolbox" | "hevc_videotoolbox" => {
+                // A software VT fallback would misreport the actual encoder.
+                ff.args([
+                    "-allow_sw",
+                    "0",
+                    "-q:v",
+                    if self.hevc { "70" } else { "72" },
+                ]);
+                if self.ten {
+                    ff.args(["-profile:v", "main10"]);
+                }
+                if self.hevc && self.output == Output::Mp4 {
+                    ff.args(["-tag:v", "hvc1"]);
+                }
             }
             n if n.ends_with("nvenc") => {
                 ff.args(["-preset", "p4", "-cq", "18", "-b:v", "0"]);
@@ -452,9 +511,15 @@ impl Format {
             return Ok(None);
         }
         let codec = if self.hevc { "hevc" } else { "h264" };
-        for suffix in ["nvenc", "qsv", "amf"] {
+        #[cfg(target_os = "macos")]
+        let candidates = ["videotoolbox"];
+        #[cfg(not(target_os = "macos"))]
+        let candidates = ["nvenc", "qsv", "amf"];
+        for suffix in candidates {
             let encoder = format!("{codec}_{suffix}");
             let mut ff = tool("ffmpeg");
+            #[cfg(target_os = "macos")]
+            self.input(&mut ff, &encoder);
             ff.args(["-nostdin", "-xerror", "-ss", &seconds(job.at), "-i"])
                 .arg(&job.source)
                 .args(["-map", &format!("0:{video}"), "-frames:v", "4"]);

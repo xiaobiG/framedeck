@@ -1,5 +1,7 @@
 # 依赖与对应源码
 
+macOS 的依赖与复测条件见[本机构建](macos.md)和[版本清单](../scripts/macos_sdk.py)。M4 的[本地封装脚本](../scripts/package-macos.py)收集 Qt 6.8.3 Basic、Cocoa、图片插件、MpvQt、libmpv、FFmpeg 及它们引用的非系统库。Apple 的 AVFoundation、CoreMedia、VideoToolbox 等由系统提供。波形通过已有媒体工具解码，无需额外音频库。应用包内的 `Contents/Resources/runtime.txt` 仅列出本次实际装入的程序和动态库。Licenses 目录保留了 MpvQt、mpv、libplacebo、libass、FriBidi 和媒体工具的许可资料。公开分发前仍需核对全部传递依赖、对应源码和声明。下文为 Windows 记录。
+
 FrameDeck 原创代码采用 [GPL-3.0-or-later](../LICENSE)。[发布页](https://github.com/xiaobiG/framedeck/releases)的同一版本标签下可获取应用完整源码及构建脚本。
 
 本页记录 Windows x64 绿色包的来源和本项目对依赖的处理。应用本身的源码使用发布页同标签的源码归档，构建入口为 [setup.ps1](../scripts/setup.ps1)、[build.ps1](../scripts/build.ps1) 和 [portable.ps1](../scripts/portable.ps1)。包内 Licenses 保留第三方作者与许可声明。

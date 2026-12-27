@@ -71,6 +71,7 @@
 | R44 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `surround_sound_retained_then_downmixed_on_failure` |
 | R45 | 播放器 | [core/tests/decoder.rs](../core/tests/decoder.rs) | `staged_player_decodes_and_validates_recovery_fragment` |
 | R46 | 核心 | [core/tests/automatic.rs](../core/tests/automatic.rs) | `corrupt_middle_of_aac_is_not_published_as_a_clean_remux` |
+| R47 | Mac 色彩 | [core/tests/macos.rs](../core/tests/macos.rs) | `highlight_steps_survive_sdr_mapping` |
 | U01 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore exact entry, pause and time` |
 | U02 | 浏览 | [tests/library.cpp](../tests/library.cpp) | `PASS restore mode and output, exclude temporary files` |
 | U03 | 浏览 | [scripts/smoke-library.ps1](../scripts/smoke-library.ps1) | `PASS SQLite integrity, bookmark and temporary path isolation` |
@@ -176,6 +177,14 @@
 | U103 | 任务 | [tests/library.cpp](../tests/library.cpp) | `PASS discard recovered job` |
 | U104 | 任务 | [scripts/smoke-library.ps1](../scripts/smoke-library.ps1) | `PASS no stale journals or temporary outputs` |
 | U105 | 格式 | [tests/library.cpp](../tests/library.cpp) | `PASS no audio or subtitle prompt` |
+| U106 | Mac 播放 | [tests/playback.cpp](../tests/playback.cpp) · [样片与入口](../scripts/test-macos.py) | 三组分别以 `PASS playback` 结束，核对实际解码器及 [Mac 验证条件](macos.md) |
+| U107 | Mac 浏览和剪辑 | [tests/library.cpp](../tests/library.cpp) · [窗口及成品核验](../scripts/test-macos-workflow.py) | `PASS Launch Services opened the video`、`PASS AppKit reads the isolated pasteboard`、`PASS mac-interrupt journal`，脚本成功退出 |
+| U108 | Mac 子进程 | [scripts/test-macos.py](../scripts/test-macos.py) · [监督进程](../app/watch.cpp) | `PASS interrupted worker reaped, partial file stopped growing` |
+| U109 | Mac 时间轴 | [tests/library.cpp](../tests/library.cpp) · [窗口检查](../scripts/test-macos-workflow.py) | `PASS native thumbnail strip`、`PASS hover does not seek`、`PASS scrubbing keeps A/B`、`PASS stable preview` |
+| U110 | Mac 编码 | [tests/library.cpp](../tests/library.cpp) · [窗口及成品核验](../scripts/test-macos-workflow.py) | `PASS task confirms Apple hardware encoding`，24 帧的帧号和原声检查通过 |
+| U111 | Mac 缩放 | [tests/library.cpp](../tests/library.cpp) · [窗口检查](../scripts/test-macos-workflow.py) | `PASS wheel keeps cursor time`、`PASS overview pans without seeking`、`PASS absolute position in zoomed view`、`PASS switch resets timeline and peaks` |
+| U112 | Mac 波形 | [tests/library.cpp](../tests/library.cpp) · [样片生成](../scripts/test-macos-workflow.py) | `PASS real silence and changing peaks`、`PASS silent track collapsed`、`PASS hour peak budget and alignment`、`PASS second stream with delay and no stale peaks` |
+| U113 | Mac 手柄 | [tests/library.cpp](../tests/library.cpp) · [窗口及成品核验](../scripts/test-macos-workflow.py) | `PASS handle snaps to displayed frame`、`PASS drag cancelled`、`PASS VFR handle time`、`PASS same frame refused`、`PASS new seek cancels pending trim` |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |
@@ -200,3 +209,4 @@
 | Z21 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Clips is created only on first export` |
 | Z22 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Long GOP exports only the requested interval` |
 | Z23 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Two tracks to MP4 h264 aac` |
+| Z24 | Mac 本地普通包 | [封装](../scripts/package-macos.py) · [独立验证](../scripts/test-macos.py) | 按[本机说明](macos.md#独立封装)解压并执行 `--verify` 和 `--decode-only`，核对 `all links inside the bundle or macOS, signature valid` 及两组 `FFV1 frames 78..101, no overwrite` |

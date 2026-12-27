@@ -24,7 +24,8 @@ Popup {
         property bool introduced: false
         property bool png: false
         property bool sdr: false
-        property bool hardware: false
+        property bool hardware: Qt.platform.os === "osx"
+        property bool filmstrip: true
         property bool smart: true
         property int output: 0
         readonly property string formatName: ["MP4", "MKV", "WebM"][output]
@@ -39,7 +40,7 @@ Popup {
     Component.onCompleted: {
         if (!persistentData) return
         const store = settingsFactory.createObject(menu)
-        for (const key of ["automatic", "rescue", "zones", "introduced", "png", "sdr", "hardware", "smart", "output", "dockX", "dockY"]) {
+        for (const key of ["automatic", "rescue", "zones", "introduced", "png", "sdr", "hardware", "filmstrip", "smart", "output", "dockX", "dockY"]) {
             const value = store.value(key, prefs[key])
             if (typeof prefs[key] === "boolean") prefs[key] = value === true || value === "true"
             else if (key === "output") prefs.output = [0, 1, 2].includes(Number(value)) ? Number(value) : 0
@@ -90,7 +91,7 @@ Popup {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#393c47" }
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "输出   G / F5"; color: "#d6d9e2"; font.pixelSize: 14; Layout.fillWidth: true }
+            Text { text: Qt.platform.os === "osx" ? "输出   G / ⌘E" : "输出   G / F5"; color: "#d6d9e2"; font.pixelSize: 14; Layout.fillWidth: true }
             Repeater {
                 model: ["MP4", "MKV", "WebM"]
                 DeckButton {
@@ -107,7 +108,7 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: "保存到   " + menu.destination; textFormat: Text.PlainText
+                text: menu.destination ? "保存到   " + menu.destination : "保存时选择目录"; textFormat: Text.PlainText
                 color: "#c1c6d5"; font.pixelSize: 13; elide: Text.ElideMiddle; Layout.fillWidth: true
             }
             DeckButton { text: "更改目录"; quiet: true; onClicked: menu.pickFolder() }
@@ -118,7 +119,7 @@ Popup {
                        (prefs.sdr || prefs.output === 2 ? "HDR 转码映射为 SDR。" : "优先保留 HDR。") :
                    "多音轨、字幕或长关键帧会提示确认。") +
                   "\n" + (prefs.output === 2 ? "WebM 转码使用 VP9 和 Opus。" :
-                           prefs.hardware ? "硬件优先，失败后用软件编码。" : "软件高质量转码，音频使用 AAC。") +
+                           prefs.hardware ? (Qt.platform.os === "osx" ? "优先用 VideoToolbox，失败时回到软件。" : "硬件优先，失败后用软件编码。") : "软件高质量转码，音频使用 AAC。") +
                   "F4 复制原文件。"
             color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3
         }
@@ -130,7 +131,7 @@ Popup {
         }
         Option { label: "色彩"; key: "sdr"; off: "优先保留"; on: "兼容 SDR"; visible: menu.advanced }
         Option { label: "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑"; visible: menu.advanced }
-        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: menu.advanced && prefs.output !== 2 }
+        Option { label: "转码"; key: "hardware"; off: "软件 · 高质量"; on: "硬件优先"; visible: (Qt.platform.os === "osx" || menu.advanced) && prefs.output !== 2 }
         Option { label: "最后尝试"; key: "rescue"; off: "严格输出"; on: "抢救片段"; visible: menu.advanced && prefs.automatic }
         Text {
             visible: menu.advanced

@@ -17,13 +17,28 @@ static MEDIA_TOOLS: OnceLock<PathBuf> = OnceLock::new();
 /// Set once by the desktop entry point, before the first media worker starts.
 /// Only standalone Rust examples/tests without a configured directory use PATH.
 pub fn use_media_tools(directory: PathBuf) {
-    assert!(directory.is_absolute());
+    assert!(directory.is_absolute() && directory.parent().is_some());
     MEDIA_TOOLS.set(directory).expect("media tools already set");
 }
 
-pub fn tool(name: &str) -> Command {
+fn media_command(name: &str) -> Command {
+    #[cfg(target_os = "macos")]
+    if let Some(tools) = MEDIA_TOOLS.get() {
+        // The supervisor's stdin is a lifetime pipe. Even a forced GUI exit
+        // closes the writer, so it can reap the process before it writes more.
+        let mut cmd = Command::new(tools.parent().unwrap().join("FrameDeckWatch"));
+        cmd.arg(name).stdin(Stdio::piped());
+        return cmd;
+    }
     let mut cmd = match MEDIA_TOOLS.get() {
-        Some(root) => Command::new(root.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))),
+        Some(root) => {
+            let dir = if name == "FrameDeck" {
+                root.parent().unwrap()
+            } else {
+                root
+            };
+            Command::new(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        }
         None => Command::new(name),
     };
     #[cfg(windows)]
@@ -31,16 +46,37 @@ pub fn tool(name: &str) -> Command {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    cmd.stdin(Stdio::null()).args(["-v", "error"]);
+    cmd.stdin(Stdio::null());
+    cmd
+}
+
+pub fn tool(name: &str) -> Command {
+    let mut cmd = media_command(name);
+    cmd.args(["-v", "error"]);
     cmd
 }
 
 pub(crate) fn decoder() -> Option<Command> {
     // Never look up a second player on PATH.
-    let exe = MEDIA_TOOLS.get()?.parent()?.join("FrameDeck.exe");
-    let mut cmd = Command::new(exe);
-    cmd.stdin(Stdio::null()).arg("--decode-fragment");
+    MEDIA_TOOLS.get()?.parent()?;
+    let mut cmd = media_command("FrameDeck");
+    cmd.arg("--decode-fragment");
     Some(cmd)
+}
+
+fn stop(child: &mut std::process::Child) {
+    #[cfg(target_os = "macos")]
+    if child.stdin.take().is_some() {
+        // Give the supervisor time to kill and wait for its child.
+        for _ in 0..100 {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn collect(mut input: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
@@ -87,7 +123,7 @@ pub fn run(cmd: &mut Command, hint: &str, length: Option<i64>, cx: &Context) -> 
         .spawn()
         .map_err(|e| {
             format!(
-                "无法启动 {}，请重新解压完整的 FrameDeck 压缩包 · {e}",
+                "无法启动 {}，请检查 FrameDeck 是否完整 · {e}",
                 Path::new(cmd.get_program())
                     .file_name()
                     .unwrap_or_default()
@@ -132,8 +168,7 @@ pub fn run(cmd: &mut Command, hint: &str, length: Option<i64>, cx: &Context) -> 
                 || polled.is_err()
                 || last_progress.elapsed() > Duration::from_secs(300)
             {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 cx.check()?;
                 return Err("媒体处理超时或子进程失去响应，请检查磁盘或文件后重试".into());
             }
@@ -164,7 +199,9 @@ pub fn run(cmd: &mut Command, hint: &str, length: Option<i64>, cx: &Context) -> 
             return Err("封装时出现解码时间戳修正".into());
         }
         if !status.success() {
-            let label = if reason.contains("No space left") || reason.contains("Disk full") {
+            let label = if diagnostic.starts_with("framedeck: missing tool") {
+                "无法启动媒体工具，请检查 FrameDeck 是否完整"
+            } else if reason.contains("No space left") || reason.contains("Disk full") {
                 crate::task::NO_SPACE
             } else if diagnostic.contains("permission denied")
                 || diagnostic.contains("access is denied")

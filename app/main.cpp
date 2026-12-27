@@ -11,6 +11,12 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#ifdef Q_OS_MACOS
+#include "mac.h"
+#include "waveform.h"
+#include <QStandardPaths>
+#include <QSurfaceFormat>
+#endif
 #include <cstring>
 
 int decodeFragment(const QStringList &args);
@@ -21,7 +27,7 @@ void runSmoke(QQuickWindow *window, const QString &folder);
 
 namespace {
 bool prepareData(const QDir &dir, QLockFile &lock) {
-    if (!dir.mkpath(".") || !lock.tryLock(0)) return false;
+    if (!dir.isAbsolute() || !dir.mkpath(".") || !lock.tryLock(0)) return false;
     // Opening a directory for reading says nothing about atomic settings updates
     // or creation of an SQLite journal on a removable volume.
     QTemporaryFile probe(dir.filePath(".write-XXXXXX"));
@@ -47,7 +53,16 @@ int main(int argc, char *argv[]) {
         QCoreApplication worker(argc, argv);
         return decodeFragment(worker.arguments());
     }
+#ifdef Q_OS_MACOS
+    // The macOS default is legacy OpenGL 2.1. MpvQt renders into Qt's FBO.
+    auto format = QSurfaceFormat::defaultFormat();
+    format.setVersion(4, 1);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    QSurfaceFormat::setDefaultFormat(format);
+    MacApplication app(argc, argv);
+#else
     QGuiApplication app(argc, argv);
+#endif
     app.setApplicationName("FrameDeck");
     app.setApplicationVersion(FRAMEDECK_VERSION);
     app.setOrganizationName("FrameDeck");
@@ -60,10 +75,24 @@ int main(int argc, char *argv[]) {
     const QString tools = package.filePath("Tools");
     use_media_tools(tools);
     QStringList missing;
-    for (auto name : {"ffmpeg.exe", "ffprobe.exe"})
-        if (!QFileInfo(QDir(tools).filePath(name)).isFile()) missing.append(name);
+#ifdef Q_OS_MACOS
+    const QFileInfo monitor(package.filePath("FrameDeckWatch"));
+    if (!monitor.isFile() || !monitor.isExecutable()) missing.append("FrameDeckWatch");
+#endif
+    for (QString name : {QStringLiteral("ffmpeg"), QStringLiteral("ffprobe")}) {
+#ifdef Q_OS_WIN
+        name += ".exe";
+#endif
+        const QFileInfo tool(QDir(tools).filePath(name));
+        if (!tool.isFile() || !tool.isExecutable()) missing.append(name);
+    }
     QString data = QDir::fromNativeSeparators(qEnvironmentVariable("FRAMEDECK_DATA_DIR"));
+#ifdef Q_OS_MACOS
+    if (!QDir::isAbsolutePath(data))
+        data = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("FrameDeck");
+#else
     if (!QDir::isAbsolutePath(data)) data = package.filePath("Data");
+#endif
 #ifdef FRAMEDECK_SMOKE
     const QString folder = qEnvironmentVariable("FRAMEDECK_SMOKE_DIR");
     if (!folder.isEmpty()) data = folder;
@@ -73,17 +102,30 @@ int main(int argc, char *argv[]) {
     lock.setStaleLockTime(0);
     const bool persistent = prepareData(storage, lock);
     if (!persistent && lock.isLocked()) lock.unlock();
+#ifdef Q_OS_MACOS
+    const QString base;
+#else
     const QString base = persistent && storage == QDir(package.filePath("Data"))
         ? package.absolutePath() : QString();
+#endif
     ClipQueue queue;
     Library library;
+#ifdef Q_OS_MACOS
+    Waveform audioEnvelope;
+#endif
     QQmlApplicationEngine engine;
+#ifdef Q_OS_MACOS
+    engine.rootContext()->setContextProperty("audioEnvelope", &audioEnvelope);
+    installPreviews(engine);
+    engine.rootContext()->setContextProperty("demoClip",
+        QDir::cleanPath(package.absoluteFilePath("../Resources/暮光航线.mp4")));
+#endif
     for (const auto &arg : app.arguments().mid(1)) {
         QFileInfo file(arg);
         if (file.isFile()) input.append(file.absoluteFilePath());
         else if (file.isDir() && directory.isEmpty()) directory = file.absoluteFilePath();
     }
-    engine.rootContext()->setContextProperty("defaultClips", package.filePath("Clips"));
+    engine.rootContext()->setContextProperty("defaultClips", Player::defaultClips());
     engine.rootContext()->setContextProperty("initialDirectory", directory);
     engine.rootContext()->setContextProperty("persistentData", persistent);
     engine.rootContext()->setContextProperty("dataDirectory", storage.absolutePath());
@@ -98,6 +140,9 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty()) return 1;
     auto *player = engine.rootObjects().first()->findChild<Player *>("player");
     if (!player) return 2;
+#ifdef Q_OS_MACOS
+    app.attach(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+#endif
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &engine, [&engine] {
         QMetaObject::invokeMethod(engine.rootObjects().first(), "checkpoint");
     });

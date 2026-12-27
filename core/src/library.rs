@@ -35,6 +35,13 @@ fn special(meta: &Metadata) -> bool {
     if meta.is_symlink() {
         return true;
     }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        if meta.st_flags() & libc::UF_HIDDEN != 0 {
+            return true;
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

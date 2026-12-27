@@ -243,6 +243,13 @@ fn closed_hevc_copy_and_compatibility() {
 
 fn hdr(src: &Path, pq: bool) {
     let transfer = if pq { "smpte2084" } else { "arib-std-b67" };
+    #[cfg(target_os = "macos")]
+    let filter = format!(
+        "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,\
+         scale=out_primaries=bt2020:out_transfer={transfer}:out_color_matrix=bt2020nc:out_range=tv,\
+         format=yuv420p10le"
+    );
+    #[cfg(not(target_os = "macos"))]
     let filter=format!("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,zscale=t=linear:npl=150,format=gbrpf32le,zscale=p=bt2020:t={transfer}:m=bt2020nc:r=tv:npl=150,format=yuv420p10le");
     generate(
         src,
@@ -293,8 +300,17 @@ fn preserve_and_map_pq_and_hlg() {
             out.stdout
         };
         let screenshot = rgb(&image);
-        for sdr in [false, true] {
-            let (output, method) = export(&src, d.path(), 0.2, 1.2, sdr, false);
+        let policies = [(false, false), (true, false)];
+        #[cfg(target_os = "macos")]
+        let policies = policies.into_iter().chain([(false, true), (true, true)]);
+        for (sdr, prefer_hw) in policies {
+            let (output, method) = export(&src, d.path(), 0.2, 1.2, sdr, prefer_hw);
+            if prefer_hw {
+                assert!(
+                    method.contains("_videotoolbox") || method.contains("软件"),
+                    "{method}"
+                );
+            }
             let out=Command::new("ffprobe").args(["-v","error","-read_intervals","%+#2",
                 "-show_entries","stream=codec_name,pix_fmt,color_transfer,color_primaries,color_space,color_range:frame_side_data","-show_frames","-of","json"])
                 .arg(&output).output().unwrap();

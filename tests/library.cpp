@@ -3,13 +3,21 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QImage>
 #include <QMimeData>
+#include <QProcess>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
 #include <QTextStream>
 #include <cmath>
+#ifdef Q_OS_MACOS
+#include "../app/waveform.h"
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QWheelEvent>
+#endif
 
 namespace {
 QQuickItem *findVisible(QQuickItem *parent, const QString &name) {
@@ -30,8 +38,12 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     QTextStream log(&file);
     auto *p = w->findChild<Player *>("player");
     if (!p || !QTest::qWaitForWindowExposed(w)) return 3;
-    w->requestActivate();
-    if (!QTest::qWaitForWindowActive(w)) return 3;
+    // The macOS workflow addresses this window's controls directly. It does
+    // not steal focus from another app or dispatch global keyboard events.
+    if (!phase.startsWith("mac-")) {
+        w->requestActivate();
+        if (!QTest::qWaitForWindowActive(w)) return 3;
+    }
     auto prop = [&](const char *name) { return w->property(name); };
     auto capture = [&](const QString &name) {
         w->grabWindow().scaledToWidth(1120, Qt::SmoothTransformation).save(dir.filePath(name + ".png"));
@@ -86,6 +98,349 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     if (!wait([&] { return prop("rendererReady").toBool() && prop("settingsReady").toBool(); },
               "renderer and database ready")) return 4;
 
+#ifdef Q_OS_MACOS
+    auto *envelope = qobject_cast<Waveform *>(qmlContext(w)->contextProperty("audioEnvelope").value<QObject *>());
+    if (!envelope) return 190;
+    auto *bar = findVisible(w->contentItem(), "scrubber");
+    auto timeline = [&](const char *name) { return bar->property(name).toDouble(); };
+    auto wheel = [&](double u, QPoint pixel, QPoint angle) {
+        const auto pos = bar->mapToScene({bar->width() * u, bar->height()/2});
+        QWheelEvent event(pos, w->mapToGlobal(pos), pixel, angle, Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(w, &event);
+        return event.isAccepted();
+    };
+    if (phase == "mac-envelope") {
+        const auto hour = dir.filePath("一小时.flac");
+        const auto video = dir.filePath("无声.mp4");
+        QElapsedTimer clock;
+        clock.start();
+        envelope->load(hour, 0, 3600);
+        if (!check(QTest::qWaitFor([&] { return !envelope->loading(); }, 30000) &&
+            envelope->available() && envelope->peakCount() == 360000 &&
+            envelope->bars(0, 3598, 1).value(0).toInt()==0 &&
+            envelope->bars(3599.5,3600,1).value(0).toInt()>1000, "hour peak budget and alignment")) return 160;
+        log << "hour_ms=" << clock.elapsed() << " bins=" << envelope->peakCount() << Qt::endl;
+        clock.restart();
+        int last = 0;
+        for (int i=0; i<100; ++i) last = envelope->bars(.01*i, 3600, 1000).last().toInt();
+        log << "100_ranges_us=" << clock.nsecsElapsed()/1000 << " last=" << last << Qt::endl;
+        envelope->load("", -1, 0);
+        envelope->load(hour, 0, 3600);
+        if (!wait([&]{return envelope->coverage()>0.;}, "initial audio chunk")) return 161;
+        log << "cancel_at=" << envelope->coverage() << Qt::endl;
+        envelope->load(video, 0, 12);
+        if (!wait([&]{return envelope->failed() && !envelope->available();}, "invalid audio discarded")) return 162;
+        envelope->load(hour, 0, 3600);
+        QTest::qWait(50);
+        envelope->load(dir.filePath("双轨.mkv"), 2, 12);
+        if (!wait([&]{return !envelope->loading() && envelope->available();}, "replaced long scan")) return 163;
+        QTest::qWait(240);
+        return check(envelope->peakCount()==6000 && envelope->bars(0,1,1).value(0).toInt()==0 &&
+            envelope->bars(4,5,1).value(0).toInt()>1000, "second stream with delay and no stale peaks") ? 0 : 164;
+    }
+    if (phase == "mac-silent") {
+        if (!wait([&] { return p->position() > .04 && p->duration() > 11.9; }, "silent video")) return 191;
+        QTest::qWait(320);
+        if (!check(p->audioStream() < 0 && !findVisible(w->contentItem(), "waveform") &&
+                   !envelope->available() && !envelope->loading(), "silent track collapsed")) return 192;
+        p->mark(false);
+        p->mark(true, true);
+        p->moveMark(false, 2.11);
+        if (!wait([&] { return !p->busy() && p->paused() && std::abs(p->markA()-52./24)<.0001 &&
+                        p->markA()==p->position(); }, "VFR handle time")) return 165;
+        p->moveMark(true, 3.11);
+        if (!wait([&] { return !p->busy() && std::abs(p->markB()-76./24)<.0001; }, "VFR end frame")) return 166;
+        p->moveMark(false, 3.15);
+        if (!wait([&] { return !p->busy() && std::abs(p->markA()-52./24)<.0001; },
+                  "same frame refused")) return 167;
+        p->moveMark(false, 1.1);
+        p->jump(5.25);
+        if (!wait([&] { return !p->busy() && std::abs(p->position()-5.25)<.01 &&
+            std::abs(p->markA()-52./24)<.0001; }, "new seek cancels pending trim")) return 168;
+        p->moveMark(true,p->duration());
+        return check(p->markB()==p->duration(), "exclusive end of file") ? 0 : 169;
+    }
+    if (phase == "mac-demo" || phase == "mac-preview") {
+        const bool demo = phase == "mac-demo";
+        if (demo) {
+            QTest::qWait(250);
+            capture("start");
+            if (!check(click("playDemo"), "play sample")) return 245;
+        }
+        auto sample = [&](const char *name) {
+            auto *item = findVisible(w->contentItem(), name);
+            return item && item->property("sourceSize").toSize().width() > 1;
+        };
+        QElapsedTimer elapsed;
+        elapsed.start();
+        if (!wait([&] { return p->position() > .04 && p->duration() > 11.95; }, "playing")) return 246;
+        log << "playback_ms=" << elapsed.elapsed() << " format=" << p->videoInfo() << Qt::endl;
+        if (!wait([&] { return sample("sample0") && sample("sample9"); }, "storyboard ready")) return 247;
+        log << "samples_ms=" << elapsed.elapsed() << " decoder=" << p->decoder() << Qt::endl;
+        if (!wait([&] { return !envelope->loading() && envelope->available() &&
+                    findVisible(w->contentItem(), "waveform"); }, "audio envelope ready")) return 193;
+        log << "waveform_ms=" << elapsed.elapsed() << Qt::endl;
+        if (demo) {
+            auto peak = [&](double a, double b) { return envelope->bars(a, b, 1).value(0).toInt(); };
+            log << "silence=" << peak(0,.3) << " quiet=" << peak(5,5.3) << " crest=" << peak(6.4,7) << Qt::endl;
+            if (!check(peak(0,.3)==0 && peak(6.4,7)>200 && peak(6.4,7) > 5*peak(5,5.3) &&
+                       envelope->bars(0,12,4097).isEmpty(), "real silence and changing peaks")) return 194;
+        }
+        if (!wait([&]{ return p->position() >= 1.0; }, "warm-up")) return 248;
+        const int rendered = p->drops(), decoded = p->decoderDrops();
+        const double position = p->position();
+        QTest::qWait(4500);
+        log << "playback_delta=" << (p->position()-position) << " render_drop_delta="
+            << (p->drops()-rendered) << " decoder_drop_delta=" << (p->decoderDrops()-decoded) << Qt::endl;
+        if (!check(p->position() > position + 3.9, "clock advancing")) return 249;
+        p->toggle();
+        if (!wait([&] { return p->paused(); }, "paused")) return 250;
+        auto mark = [&](double seconds, const char *name) {
+            p->jump(seconds);
+            return wait([&] { return !p->busy() && std::abs(p->position()-seconds)<.04; }, name) && click(name);
+        };
+        if (!mark(2.5,"setA") || !mark(9.25,"setB") || !prop("selectedRange").toBool()) return 251;
+        bar = findVisible(w->contentItem(), "scrubber");
+        if (!bar) return 252;
+        p->jump(5.5);
+        if (!wait([&] { return !p->busy() && std::abs(p->position()-5.5)<.04; }, "center")) return 253;
+        QTest::mouseMove(w, QPoint(15, 10));
+        QTest::qWait(300);
+        capture("editor");
+        elapsed.restart();
+        QTest::mouseMove(w, bar->mapToScene({bar->width()*.85, bar->height()*.5}).toPoint());
+        if (!wait([&] { return sample("hoverFrame"); }, "hover ready")) return 254;
+        log << "hover_ms=" << elapsed.elapsed() << Qt::endl;
+        QTest::qWait(100);
+        capture("preview");
+        if (!check(p->paused() && std::abs(p->position()-5.5)<.04, "stable preview")) return 255;
+        if (!demo) return 0;
+        if (!check(wheel(.375, {}, {0,360}) && std::abs(timeline("from")-2.25)<.02 &&
+                   std::abs(timeline("to")-8.25)<.02, "wheel keeps cursor time")) return 195;
+        if (!check(wheel(.5, {-120,0}, {}) && timeline("from")>2.6 &&
+                   std::abs(timeline("span")-6)<.01, "horizontal pan")) return 196;
+        auto *rail = findVisible(w->contentItem(), "overview");
+        if (!rail) return 197;
+        auto pt = [&](double u) { return rail->mapToScene({rail->width()*u, 5}).toPoint(); };
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, pt(.46));
+        QTest::mouseMove(w, pt(.56));
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, pt(.56));
+        if (!check(timeline("from")>3.5 && p->position()==5.5, "overview pans without seeking")) return 198;
+        const auto middle = timeline("from") + timeline("span")*.5;
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                          bar->mapToScene({bar->width()*.5,bar->height()*.5}).toPoint());
+        if (!wait([&]{return !p->busy() && std::abs(p->position()-middle)<.06;},
+                  "absolute position in zoomed view")) return 199;
+        if (!click("fitSelection") || !check(timeline("zoom")>1.3 && timeline("from")<2.5 &&
+            timeline("to")>9.25, "fit both markers")) return 200;
+        QTest::mouseMove(w, QPoint(15,10));
+        QTest::qWait(500);
+        capture("zoom");
+        auto *grip = findVisible(w->contentItem(), "gripA");
+        if (!grip) return 171;
+        const QPoint anchor = grip->mapToScene(grip->boundingRect().center()).toPoint();
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, anchor);
+        QTest::mouseMove(w, anchor+QPoint(102,0));
+        if (!wait([&]{return !prop("canClip").toBool() && sample("hoverFrame");}, "handle preview")) return 172;
+        QTest::qWait(130);
+        capture("drag");
+        QMetaObject::invokeMethod(bar, "cancelEdit");
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, anchor+QPoint(102,0));
+        if (!check(p->markA()==2.5 && !p->busy() && prop("canClip").toBool(), "drag cancelled")) return 173;
+        if (!click("zoomIn") || !check(timeline("zoom")>2.6 && click("zoomOut"), "zoom controls")) return 174;
+        const auto silent = dir.filePath("无声.mp4");
+        if (!add({silent}) || !wait([&] { return at(silent) && timeline("zoom")==1 &&
+            p->markA()<0 && p->markB()<0 && p->audioStream()<0 && !envelope->available() &&
+            !findVisible(w->contentItem(), "waveform"); }, "switch resets timeline and peaks")) return 175;
+        return 0;
+    }
+    if (phase == "mac-finder") {
+        return wait([&] {return at(t2) && prop("temporaryCount").toInt()==1 &&
+                     prop("isTemporary").toBool();}, "Launch Services opened the video") ? 0 : 235;
+    }
+    if (phase == "mac-missing") {
+        if (!wait([&] {return !prop("scanning").toBool() && !prop("scanError").toString().isEmpty()
+            && !prop("media").toBool() && prop("folder").toString().isEmpty();},
+            "unavailable folders do not silently change destination")) return 236;
+        return open(root) && wait([&] {return at(second) && p->paused() &&
+            std::abs(p->position()-6.25)<.06;}, "select available directory again") ? 0 : 237;
+    }
+    if (phase == "mac-locked")
+        return check(w->title().contains("临时模式") && !prop("media").toBool(),
+                     "second instance uses temporary storage") ? 0 : 220;
+    if (phase == "mac-recover") {
+        if (!wait([&] {return prop("taskOpen").toBool() && prop("taskCount").toInt()==1 &&
+            !prop("pending").toInt();}, "interrupted job requires manual action")) return 221;
+        QTest::qWait(150);
+        if (!click("cancel_1")) return 222;
+        return check(!prop("pending").toInt(), "discard interrupted request") ? 0 : 223;
+    }
+    if (phase == "mac-cancel" || phase == "mac-wait" || phase == "mac-interrupt") {
+        if (!add({root}) || !wait([&] { return at(first); }, "exit fixture")) return 224;
+        p->toggle();
+        if (!wait([&] {return p->paused();}, "pause exit fixture")) return 225;
+        p->jump(5.25);
+        if (!wait([&] {return !p->busy() && std::abs(p->position()-5.25)<.001;}, "exit seek") ||
+            !click("quickClip")) return 226;
+        if (phase == "mac-interrupt") {
+            // Finish the isolated test process without sending a window-close request.
+            // The database worker flushes the journal in library.finish().
+            return check(prop("pending").toInt()==1, "unresolved directory request") ? 0 : 227;
+        }
+        if (!click("quickClip") || !check(prop("pending").toInt()==2, "two queued requests")) return 228;
+        QEvent quit(QEvent::Quit);
+        QCoreApplication::sendEvent(qApp, &quit);
+        if (!wait([&] { return prop("closingPrompt").toBool() && !quit.isAccepted(); },
+                  "application quit intercepted")) return 229;
+        QTest::qWait(100); // Wait for the first layout of the modal buttons.
+        if (!click("exitReturn") || !wait([&] {return !prop("blocked").toBool() && w->isVisible();},
+                                        "return keeps window open")) return 230;
+        if (w->close() || !wait([&] {return prop("closingPrompt").toBool();}, "window close intercepted"))
+            return 231;
+        QTest::qWait(80);
+        if (!click(phase=="mac-wait" ? "exitWait" : "exitCancel")) return 232;
+        if (!wait([&] { return !prop("hasWork").toBool() && !w->isVisible(); }, "drained before close"))
+            return 233;
+        for (int i=1; i<=2; ++i) {
+            QVariant status;
+            QMetaObject::invokeMethod(w, "taskStatus", Q_RETURN_ARG(QVariant,status), Q_ARG(QVariant,QVariant(i)));
+            if (!check(status.toString()==(phase=="mac-wait" ? "已完成" : "已取消"),
+                       "exit task " + QString::number(i))) return 234;
+        }
+        return 0;
+    }
+    if (phase == "mac-workflow") {
+        auto seek = [&](double t) {
+            if (!p->paused()) p->toggle();
+            if (!wait([&] { return p->paused() && !p->busy(); }, "pause")) return false;
+            p->jump(t);
+            return wait([&] { return !p->busy() && std::abs(p->position()-t)<.001; },
+                        "seek " + QString::number(t));
+        };
+        auto done = [&](int n) {
+            return wait([&] { return prop("taskCount").toInt()==n && !prop("pending").toInt(); },
+                        "queue drained") && check(!prop("taskOpen").toBool() &&
+                         QFileInfo::exists(prop("saved").toString()), "saved " + prop("lastMessage").toString());
+        };
+        auto press = [&](const char *name) { return check(click(name), name); };
+        if (!check(!prop("media").toBool() && !QFileInfo::exists(dir.filePath("Clips")),
+                   "fresh data and lazy output")) return 201;
+        capture("empty");
+        if (!add({root}) || !wait([&] { return at(first) && !prop("scanning").toBool() &&
+            prop("directoryCount").toInt()==2 && p->position()>.04; }, "dropped folder filters entries")) return 202;
+        if (!seek(5.25) || !press("quickClip") || !check(prop("pending").toInt()==1,
+            "quick clip in flight")) return 203;
+        if (!QMetaObject::invokeMethod(w, "choose", Q_ARG(QVariant,QVariant(1)),
+                                      Q_ARG(QVariant,QVariant(false))) ||
+            !wait([&] { return at(second); }, "switch video during export") || !done(1)) return 204;
+        if (!QMetaObject::invokeMethod(w, "setOutput", Q_ARG(QVariant,QVariant(output))) ||
+            !seek(3.) || !press("setA") || !seek(4.5) || !press("setB")) return 205;
+        p->setSpeed(1.5);
+        if (!p->muted()) p->toggleMute();
+        if (!wait([&] { return p->muted() && p->playbackSpeed()==1.5 && prop("selectedRange").toBool(); },
+                  "muted 1.5x preview with A/B")) return 206;
+        auto ready = [&](const char *name) {
+            const auto *image = findVisible(w->contentItem(), name);
+            return image && image->property("sourceSize").toSize().width() > 1;
+        };
+        if (!wait([&] { return ready("sample0") && ready("sample5"); }, "native thumbnail strip")) return 240;
+        QTest::qWait(180);
+        capture("selection");
+        bar = findVisible(w->contentItem(), "scrubber");
+        if (!bar || !press("fitSelection") || !check(timeline("zoom")>6 &&
+            timeline("from") < 3 && timeline("to")>4.5, "magnified selection")) return 241;
+        auto drag = [&](bool end, double time, double expected) {
+            auto *item = findVisible(w->contentItem(), end ? "gripB" : "gripA");
+            if (!item) return false;
+            const auto pt = item->mapToScene(item->boundingRect().center()).toPoint();
+            const double old = end ? p->markB() : p->markA();
+            const auto drop = pt + QPoint(qRound((time-old)/timeline("span") * bar->width()),0);
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, pt);
+            QTest::mouseMove(w, drop);
+            if (!check(!prop("canClip").toBool() && bar->property("editing").toBool() &&
+                       (end ? p->markB() : p->markA())==old && !p->busy(),
+                       "drag previews without writing")) return false;
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, drop);
+            if (!wait([&]{return !p->busy() && p->paused() && !bar->property("editing").toBool();},
+                      "drag settled")) return false;
+            log << "drag=" << time << " actual=" << p->position() << " A=" << p->markA()
+                << " B=" << p->markB() << Qt::endl;
+            return check(std::abs((end ? p->markB() : p->markA())-expected)<.0001,
+                         old==expected ? "crossing refused" : "handle snaps to displayed frame");
+        };
+        if (!drag(false, 4.60, 3.) || !drag(false, 3.24, 3.25) ||
+            !drag(true, 4.24, 4.25)) return 176;
+        QTest::mouseMove(w, QPoint(10,8));
+        QTest::qWait(450);
+        capture("trimmed");
+        if (!press("fitAll") || !check(timeline("zoom")==1, "full timeline")) return 177;
+        QTest::qWait(240);
+        const double before = p->position();
+        QTest::mouseMove(w, bar->mapToScene({bar->width()*.72, bar->height()*.5}).toPoint());
+        if (!wait([&] { return ready("hoverFrame"); }, "native hover image") ||
+            !check(p->position() == before && !p->busy(), "hover does not seek")) return 242;
+        capture("hover");
+        const auto size = w->size();
+        QTest::mouseMove(w, QPoint(8, 10));
+        w->resize(860, 530);
+        QTest::qWait(360);
+        capture("small");
+        w->resize(size);
+        QTest::qWait(320);
+        auto *action = w->findChild<QObject *>("preciseAction");
+        if (!check(action && action->property("enabled").toBool() &&
+                   QMetaObject::invokeMethod(action, "trigger"), "export from macOS menu") || !done(2)) return 207;
+        if (!press("tasksButton") || !wait([&] {
+            auto *method = findVisible(w->contentItem(), "jobMethod_2");
+            return method && method->property("text").toString().contains("h264_videotoolbox");
+        }, "task confirms Apple hardware encoding") || !press("tasksButton")) return 243;
+        const auto point = [bar](double x) {
+            return bar->mapToScene({bar->width()*x, bar->height()/2}).toPoint();
+        };
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, point(.86));
+        QTest::qWait(110);
+        QTest::mouseMove(w, point(.25));
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, point(.25));
+        if (!wait([&] { return !p->busy() && std::abs(p->position()-3.) < .18; },
+                  "filmstrip scrub to 25%") || !check(std::abs(p->markA()-3.25)<.001 &&
+                  std::abs(p->markB()-4.25)<.001, "scrubbing keeps A/B")) return 244;
+        if (!press("copySource") || !done(3) || !press("copySource") || !done(4)) return 208;
+        auto *zones = w->findChild<QQuickItem *>("zones");
+        if (!zones || !seek(6.25)) return 209;
+        const QPoint pos = zones->mapToScene({zones->width()*.4, zones->height()*.5}).toPoint();
+        for (int i=0; i<3; ++i) {
+            if (i==2 && (!press("settingsButton") || !wait([&]{return prop("blocked").toBool();},
+                        "preferences open") || !press("png1"))) return 210;
+            if (i==2) {
+                QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, QPoint(15, 15));
+                if (!wait([&] {return !prop("blocked").toBool();}, "preferences closed")) return 211;
+            }
+            p->QObject::setProperty("clipboardPng", QByteArray());
+            QTest::mouseMove(w, pos);
+            QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, pos);
+            if (!wait([&] {return !p->frameBusy() && QImage::fromData(
+                    p->QObject::property("clipboardPng").toByteArray(),"PNG").size()==QSize(640,360);},
+                    "source image copied to test clipboard")) return 212;
+        }
+        QFile clipboard(dir.filePath("clipboard.png"));
+        const auto bytes = p->QObject::property("clipboardPng").toByteArray();
+        if (!clipboard.open(QFile::WriteOnly | QFile::NewOnly) || clipboard.write(bytes)!=bytes.size()) return 218;
+        clipboard.close();
+        if (!press("modeControl") || !check(prop("mode").toInt()==1, "playlist mode")) return 213;
+        QFileOpenEvent firstFile(t1), secondFile(t2);
+        QCoreApplication::sendEvent(qApp, &firstFile);
+        QCoreApplication::sendEvent(qApp, &secondFile);
+        if (!wait([&] {return at(t1) && prop("temporaryCount").toInt()==2;},
+                  "Finder file-open batch in order")) return 214;
+        if (!add({t2, dir.filePath(".ignore.mp4")}) ||
+            !wait([&]{return at(t2) && prop("temporaryCount").toInt()==3;}, "drop and skip hidden file")) return 215;
+        if (!press("directoryTab") || !wait([&] {return at(second) && p->paused() &&
+            std::abs(p->position()-6.25)<.06;}, "directory position survives temporary inputs")) return 216;
+        if (!press("tempTab") || !wait([&]{return at(t2);}, "quit with temporary list active")) return 217;
+        return 0;
+    }
+#endif
     if (phase == "formats" || phase == "format-restore") {
         const auto webm = dir.filePath("网络样片.webm");
         const auto multi = dir.filePath("多音轨.mkv");
@@ -622,12 +977,21 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
                   "missing entry falls back to remaining file")) return 7;
         return 0;
     }
-    if (phase == "resume") {
+    if (phase == "resume" || phase == "mac-resume") {
         if (!wait([&] { return at(second) && p->paused() && std::abs(p->position()-6.25)<0.06; },
                   "restore exact entry, pause and time")) return 8;
         if (!check(prop("temporaryCount").toInt()==0 && !prop("isTemporary").toBool()
             && prop("mode").toInt()==1 && prop("folder").toString()==output,
             "restore mode and output, exclude temporary files")) return 9;
+#ifdef Q_OS_MACOS
+        if (phase == "mac-resume") {
+            QProcess other;
+            other.start("/usr/bin/open", {"-n", "-g", "-W", QCoreApplication::applicationDirPath()+"/../..",
+                        "--env", "FRAMEDECK_SMOKE_DIR="+dir.absolutePath(),
+                        "--env", "FRAMEDECK_LIBRARY_TEST=mac-locked"});
+            if (!check(other.waitForFinished(15000) && other.exitCode()==0, "second instance exited")) return 219;
+        }
+#endif
         QTest::qWait(160);
         capture("resumed");
         if (!click("refreshButton") || !wait([&] {return at(second) && p->paused() &&

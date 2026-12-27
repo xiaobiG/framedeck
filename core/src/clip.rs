@@ -714,6 +714,10 @@ impl Export {
     ) -> Result<()> {
         let mut ff = tool("ffmpeg");
         ff.args(["-nostdin", "-nostats", "-progress", "pipe:1"]);
+        #[cfg(target_os = "macos")]
+        if let Some((format, codec)) = encoder {
+            format.input(&mut ff, codec);
+        }
         if self.repair {
             ff.args([
                 "-fflags",

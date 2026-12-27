@@ -34,7 +34,7 @@ pub mod ffi {
         fn finish(self: Pin<&mut Self>);
 
         #[qsignal]
-        fn restored(self: Pin<&mut Self>, root: QString, output: QString);
+        fn restored(self: Pin<&mut Self>, root: QString, output: QString, missing_output: bool);
         #[qsignal]
         fn bookmark(self: Pin<&mut Self>, path: QString, seconds: f64, paused: bool, mode: i32);
         #[qsignal]
@@ -154,7 +154,8 @@ fn worker(
         warn(&ui, "无法读取本地记录，本次仍可浏览视频");
     }
     let mut settings = settings.unwrap_or_default();
-    if !settings.output.is_empty() && !Path::new(&settings.output).is_dir() {
+    let missing_output = !settings.output.is_empty() && !Path::new(&settings.output).is_dir();
+    if missing_output {
         settings.output.clear();
         warn(&ui, "上次的片段目录不可用，下次保存时请重新选择");
     }
@@ -162,6 +163,7 @@ fn worker(
         object.restored(
             QString::from(settings.root.as_str()),
             QString::from(settings.output.as_str()),
+            missing_output,
         )
     });
     if let Some(records) = db.as_ref().and_then(|db| db.unfinished().ok()) {

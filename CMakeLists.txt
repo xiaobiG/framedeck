@@ -25,6 +25,35 @@ cxx_qt_import_crate(
 )
 
 qt_add_executable(FrameDeck WIN32 app/main.cpp app/decode.cpp app/frame.cpp app/player.cpp app/player.h)
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(FrameDeck PRIVATE app/mac.cpp app/mac.h app/previews.mm app/waveform.cpp app/waveform.h)
+    set_source_files_properties(app/previews.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(FrameDeck PRIVATE "-framework AVFoundation" "-framework CoreMedia"
+        "-framework CoreGraphics" "-framework Foundation")
+    add_executable(FrameDeckWatch app/watch.cpp)
+    target_link_libraries(FrameDeckWatch PRIVATE Qt6::Core)
+    set_target_properties(FrameDeckWatch PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+        "${CMAKE_CURRENT_BINARY_DIR}/FrameDeck.app/Contents/MacOS")
+    add_dependencies(FrameDeck FrameDeckWatch)
+    add_executable(FrameDeckArt scripts/macos-art.cpp)
+    target_link_libraries(FrameDeckArt PRIVATE Qt6::Gui)
+    set_target_properties(FrameDeck PROPERTIES
+        MACOSX_BUNDLE ON
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.xiaobig.FrameDeck"
+        MACOSX_BUNDLE_BUNDLE_NAME "FrameDeck"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+    # Development bundle. The media CLIs still use their local dynamic libraries.
+    foreach(tool IN ITEMS ffmpeg ffprobe)
+        find_program(FRAMEDECK_${tool} NAMES ${tool} REQUIRED)
+        add_custom_command(TARGET FrameDeck POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:FrameDeck>/Tools"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${FRAMEDECK_${tool}}" "$<TARGET_FILE_DIR:FrameDeck>/Tools/${tool}"
+            VERBATIM)
+    endforeach()
+endif()
 target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(FrameDeck PRIVATE $<$<CONFIG:Release>:QT_NO_MESSAGELOGCONTEXT>)
 if(WIN32)
@@ -36,6 +65,7 @@ endif()
 # script scans only app/ when collecting the shared Qt runtime.
 set_property(TARGET FrameDeck PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN ON)
 qt_add_resources(FrameDeck "ui" PREFIX "/" BASE "app" FILES
+    app/Filmstrip.qml app/Welcome.qml
     app/Main.qml app/ControlZones.qml app/Preferences.qml app/PlaybackControls.qml app/DeckButton.qml app/Glyph.qml app/Playlist.qml app/Session.qml app/Tasks.qml)
 target_link_libraries(FrameDeck PRIVATE
     Qt6::Quick Qt6::QuickControls2 MpvQt::MpvQt framedeck_bridge)
@@ -46,7 +76,7 @@ endif()
 option(FRAMEDECK_SMOKE "Build the interactive test driver" OFF)
 if(FRAMEDECK_SMOKE)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    target_sources(FrameDeck PRIVATE tests/smoke.cpp tests/library.cpp)
+    target_sources(FrameDeck PRIVATE tests/smoke.cpp tests/library.cpp tests/playback.cpp)
     target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_SMOKE)
     target_link_libraries(FrameDeck PRIVATE Qt6::Test)
 endif()

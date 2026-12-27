@@ -5,14 +5,17 @@ import QtQuick.Layouts
 Rectangle {
     id: panel
     required property Session session
+    required property var player
+    required property bool previews
     required property bool scanning
     required property string summary
     required property string error
     required property int directoryCount
     required property int temporaryCount
     readonly property bool temp: session.temporary
+    readonly property bool mac: Qt.platform.os === "osx"
     readonly property string accent: "#ff8972"
-    color: "#171920"
+    color: mac ? "#121317" : "#171920"
     clip: true
 
     signal switchRequested(bool useTemp)
@@ -51,7 +54,7 @@ Rectangle {
                 Text {
                     color: tab.activeTab ? panel.accent : "#8e95a7"
                     text: tab.total
-                    font { family: "Consolas"; pixelSize: 13 }
+                    font { family: panel.mac ? "Menlo" : "Consolas"; pixelSize: 13 }
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -83,12 +86,14 @@ Rectangle {
             spacing: 7
             Glyph { kind: temp ? "play" : "open"; ink: "#a4abbd"; implicitWidth: 17 }
             Text {
-                text: panel.temp ? "关闭应用后清空" : panel.session.directory || "未选择目录"
+                text: panel.temp ? "关闭应用后清空" :
+                      panel.mac && panel.session.directory ? panel.session.directory.split("/").pop() || "/" :
+                      panel.session.directory || "未选择目录"
                 textFormat: Text.PlainText
                 Layout.fillWidth: true; elide: Text.ElideMiddle
                 color: "#b4bac9"; font.pixelSize: 12
-                ToolTip.visible: pathHover.hovered && truncated
-                ToolTip.text: text
+                ToolTip.visible: pathHover.hovered && (truncated || (panel.mac && !panel.temp && !!panel.session.directory))
+                ToolTip.text: panel.temp ? text : panel.session.directory
                 HoverHandler { id: pathHover }
             }
             DeckButton {
@@ -124,7 +129,8 @@ Rectangle {
                     visible: !panel.scanning || panel.temp
                     color: "#898fa0"
                     font.pixelSize: 12
-                    text: panel.temp ? "Ctrl + O   添加视频" : "Ctrl + Shift + O   打开目录"
+                    text: panel.temp ? (panel.mac ? "⌘O   添加视频" : "Ctrl + O   添加视频")
+                                     : (panel.mac ? "⇧⌘O   打开目录" : "Ctrl + Shift + O   打开目录")
                 }
             }
             ListView {
@@ -146,11 +152,16 @@ Rectangle {
                     required property string path
                     required property string detail
                     readonly property bool chosen: index === panel.session.selected
-                    width: ListView.view.width; height: 60
+                    width: ListView.view.width; height: panel.previews ? (panel.height < 340 ? 59 : 70) : 60
+                    property bool pooled: false
+                    ListView.onPooled: pooled = true
+                    ListView.onReused: pooled = false
                     Rectangle {
                         anchors { fill: parent; leftMargin: 9; rightMargin: 9 }
                         radius: 8
-                        color: row.chosen ? "#392a2d" : hover.hovered ? "#242731" : "transparent"
+                        color: row.chosen ? (panel.mac ? "#322426" : "#392a2d") : hover.hovered ? "#242731" : "transparent"
+                        border.width: panel.mac && row.chosen ? 1 : 0
+                        border.color: "#663d38"
                         HoverHandler { id: hover }
                         MouseArea {
                             anchors.fill: parent
@@ -163,12 +174,38 @@ Rectangle {
                             anchors { fill: parent; leftMargin: 9; rightMargin: 6 }
                             spacing: 8
                             Item {
+                                visible: !panel.previews
                                 Layout.preferredWidth: 29; Layout.fillHeight: true
                                 Glyph { anchors.centerIn: parent; kind: "play"; ink: panel.accent; visible: row.chosen; width: 16 }
                                 Text {
                                     anchors.centerIn: parent; visible: !row.chosen
                                     text: row.index + 1; color: "#969cab"
-                                    font { family: "Consolas"; pixelSize: 12 }
+                                    font { family: panel.mac ? "Menlo" : "Consolas"; pixelSize: 12 }
+                                }
+                            }
+                            Rectangle {
+                                visible: panel.previews
+                                Layout.preferredWidth: panel.width < 270 ? 68 : 82
+                                Layout.preferredHeight: width * 9 / 16
+                                color: "#22242b"; radius: 4
+                                Glyph { anchors.centerIn: parent; kind: "play"; width: 15; ink: "#949aa8" }
+                                Image {
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop; clip: true; cache: false
+                                    source: visible && !row.pooled && row.path ?
+                                        "image://preview/cover/0/0/" + panel.player.previewKey(row.path) : ""
+                                }
+                                Rectangle {
+                                    anchors { left: parent.left; bottom: parent.bottom; margins: 3 }
+                                    width: Math.max(18, number.implicitWidth + 6); height: 15; radius: 3
+                                    color: row.chosen ? panel.accent : "#c00a0a10"
+                                    Text {
+                                        id: number
+                                        visible: !row.chosen; anchors.centerIn: parent
+                                        text: row.index + 1; font { family: "Menlo"; pixelSize: 10 }
+                                        color: "white"
+                                    }
+                                    Glyph { visible: row.chosen; anchors.centerIn: parent; kind: "play"; ink: "#231912"; width: 11 }
                                 }
                             }
                             ColumnLayout {
@@ -180,7 +217,7 @@ Rectangle {
                                     font { pixelSize: 14; weight: Font.Medium }
                                 }
                                 Text {
-                                    text: row.detail; textFormat: Text.PlainText
+                                    text: panel.mac && row.path === demoClip ? "内置试剪样片" : row.detail; textFormat: Text.PlainText
                                     color: "#a0a7b9"; font.pixelSize: 12
                                     Layout.fillWidth: true; elide: Text.ElideLeft
                                 }

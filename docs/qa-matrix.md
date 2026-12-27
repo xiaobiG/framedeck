@@ -4,6 +4,14 @@
 
 ## 怎样选用例
 
+macOS 首轮先跑[播放专项](macos.md)，对应 PLAY-07、SEEK-01、RANGE-01、UI-03 的相关步骤和 OUT-06。窗口自动化覆盖范围与人工未测项分开记录，保留 Windows 基线。
+
+macOS 浏览与剪辑运行 [Mac 窗口和成品专项](../scripts/test-macos-workflow.py)，对应 DATA-07、SAFE-09、JOB-09。目录拖放、系统打开事件与导出菜单都使用原播放列表和队列。Mac 数据与默认保存位置、退出监督和快捷键见[平台说明](macos.md)。
+
+Mac 胶片、悬停、内置试剪片和实际编码器对应 SEEK-04、OUT-07。缩略图解码不能移动播放头或更改选区。编码器回退后应能在任务中确认实际方法。硬件与软件对照运行[计时脚本](../scripts/compare-macos.py)。HDR 文件、截图、色彩及灰阶覆盖 COLOR-01、COLOR-02、COLOR-03、COLOR-07，显示设备观感仍需独立核验。
+
+Mac [时间轴](../app/Filmstrip.qml)与[波形分析](../app/waveform.cpp)运行 SEEK-05、SEEK-06、RANGE-11。缩放、平移及悬停不定位，手柄仅在松开并确认画面后更新边界。切换源时丢弃待定标记与旧的音频分析。普通包按 PKG-06 验证[封装及解压](../scripts/package-macos.py)，不同机器上的兼容情况另记 PKG-07。
+
 | 场景 | 建议执行 | 判定与记录 |
 | --- | --- | --- |
 | 日常点检 | PKG-03、DATA-04、LIB-04、PLAY-03、SEEK-01、QUICK-08、RANGE-03、OUT-05、TRACK-04、SAFE-01、JOB-02、FMT-13 | 12 项覆盖解压、浏览、切片、复制与恢复。缺专用环境时记阻塞。 |

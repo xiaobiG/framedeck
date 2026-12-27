@@ -159,6 +159,28 @@ fn cancel_mid_copy_and_reject_replaced_or_missing_source() {
         .unwrap_err();
     assert_eq!(err, CANCELLED);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    #[cfg(unix)]
+    {
+        // Replacing a pathname is legal while the old descriptor is open.
+        // Even a same-size replacement must block publication after copying.
+        let other = tempdir().unwrap();
+        let original = other.path().join("held.mp4");
+        let error = copy.execute(&Context {
+            cancel: &AtomicBool::new(false),
+            report: &|stage| {
+                if matches!(stage, Stage::Checking) {
+                    fs::rename(&input, &original).unwrap();
+                    fs::write(&input, &bytes).unwrap();
+                }
+            },
+        });
+        assert_eq!(error.unwrap_err(), CHANGED);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+        assert_eq!(fs::read(&input).unwrap(), bytes);
+        fs::rename(&input, other.path().join("replacement.mp4")).unwrap();
+        fs::rename(original, &input).unwrap();
+    }
     fs::rename(&input, dir.path().join("old.mp4")).unwrap();
     assert!(copy.run().is_err());
     fs::write(&input, bytes).unwrap();

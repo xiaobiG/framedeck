@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QTimer>
 #include <cmath>
 
@@ -15,6 +16,10 @@ bool isCurrent(Player *player) {
 
 Player::Player() {
     setProperty("hwdec", "auto-safe");
+#ifdef FRAMEDECK_SMOKE
+    if (qEnvironmentVariable("FRAMEDECK_PLAYBACK_MODE") == "software")
+        setProperty("hwdec", "no");
+#endif
     setProperty("keep-open", "yes");
     setProperty("osd-level", 0);
     setProperty("sub-auto", "no");
@@ -106,7 +111,15 @@ QString Player::localPath(const QUrl &url) const {
     return url.isLocalFile() ? QDir::fromNativeSeparators(url.toLocalFile()) : QString();
 }
 
+bool Player::isDirectory(const QString &path) const {
+    return QDir::isAbsolutePath(path) && QFileInfo(path).isDir();
+}
+
 QString Player::name() const { return QFileInfo(m_path).fileName(); }
+
+QString Player::previewKey(const QString &path) {
+    return QString::fromLatin1(QFile::encodeName(path).toHex());
+}
 
 bool Player::showFolder(const QString &path) const {
     return !path.isEmpty() && QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -174,19 +187,49 @@ void Player::completed() {
     }
     m_target = m_inflight = -1;
     if (m_loading) {
+#ifdef Q_OS_MACOS
+        const auto w = getProperty("width").toInt();
+        const auto h = getProperty("height").toInt();
+        const auto codec = getProperty("video-format").toString().toUpper();
+        const auto fps = getProperty("container-fps").toDouble();
+        const auto gamma = getProperty("video-params/gamma").toString();
+        m_videoInfo = w && h ? QString("%1 × %2   ·   %3").arg(w).arg(h).arg(codec) : QString();
+        if (fps > 0) m_videoInfo += QString("   ·   %1 fps").arg(fps, 0, 'g', 5);
+        if (gamma == "pq" || gamma == "hlg") m_videoInfo += "   ·   HDR " + gamma.toUpper();
+        const auto tracks = exportTracks();
+        m_audioStream = tracks.value("audio").toList().value(tracks.value("selected").toInt())
+                            .toMap().value("stream", -1).toInt();
+        emit videoInfoChanged();
+#endif
         m_precisionError = checkPrecision();
         emit selectionChanged();
     }
     m_duration = getProperty("duration").toDouble();
-    m_position = getProperty("time-pos").toDouble();
+    bool hasPosition = false;
+    m_position = getProperty("time-pos").toDouble(&hasPosition);
     m_paused = getProperty("pause").toBool();
     m_decoder = getProperty("hwdec-current").toString();
     m_loading = m_seeking = m_stepping = false;
+    if (m_moving != Moving::None) {
+        // A seek into a frame may resolve to a different time, especially
+        // with VFR. Validate the displayed frame again before committing.
+        const bool end = m_moving == Moving::B;
+        m_moving = Moving::None;
+        if (hasPosition && m_paused && std::isfinite(m_position) && m_position >= 0 &&
+            m_position <= m_duration && (end ? m_position > m_a :
+                m_position < m_duration && (m_b < 0 || m_position < m_b))) {
+            (end ? m_b : m_a) = m_position;
+            emit selectionChanged();
+        } else {
+            emit problem("未找到有效的边界帧，已保留原标记");
+        }
+    }
     emit changed();
 }
 
 void Player::jump(double seconds) {
     if (m_loading || m_duration <= 0 || !std::isfinite(seconds)) return;
+    m_moving = Moving::None;
     const auto target = qBound(0.0, seconds, qMax(0.0, m_duration - 0.001));
     if (m_looping && (target < m_a || target >= m_b)) stopLoop();
     m_target = target;
@@ -197,10 +240,15 @@ void Player::jump(double seconds) {
     sendSeek();
 }
 
-void Player::resetSeek() {
+void Player::resetSeek(bool fileChanged) {
+    m_moving = Moving::None;
     ++m_seekId;
     m_target = m_inflight = -1;
     m_seekStarted = m_seeking = m_stepping = false;
+    if (!fileChanged) return;
+    m_audioStream = -1;
+    m_videoInfo.clear();
+    emit videoInfoChanged();
     emit fileReset();
 }
 
@@ -219,7 +267,7 @@ void Player::beginSeek() {
     // A lost restart event must release frame actions, without committing the target.
     QTimer::singleShot(8000, this, [this, generation] {
         if (generation != m_seekId || !m_seeking) return;
-        resetSeek();
+        resetSeek(false);
         if (isCurrent(this)) {
             m_position = getProperty("time-pos").toDouble();
             m_paused = getProperty("pause").toBool();
@@ -259,11 +307,23 @@ void Player::toggleMute() {
     command({"cycle", "mute"});
 }
 
+QString Player::defaultClips() {
+#if defined(Q_OS_MACOS) && defined(FRAMEDECK_SMOKE)
+    const auto folder = qEnvironmentVariable("FRAMEDECK_SMOKE_DIR");
+    if (!folder.isEmpty()) return QDir(folder).filePath("Clips");
+#endif
+#ifdef Q_OS_MACOS
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).filePath("FrameDeck");
+#else
+    return QDir(QCoreApplication::applicationDirPath()).filePath("Clips");
+#endif
+}
+
 bool Player::prepareClips() {
-    const QDir app(QCoreApplication::applicationDirPath());
-    const QFileInfo info(app.filePath("Clips"));
-    return (info.exists() || app.mkdir("Clips")) &&
-        !info.isSymLink() && !info.isJunction() && QFileInfo(info.absoluteFilePath()).isDir();
+    const QFileInfo info(defaultClips());
+    if (!info.isAbsolute() || (!info.exists() && !QDir().mkpath(info.filePath()))) return false;
+    const QFileInfo created(info.filePath());
+    return created.isDir() && !created.isSymLink() && !created.isJunction();
 }
 
 QVariantMap Player::exportTracks() {
@@ -310,6 +370,21 @@ void Player::mark(bool end, bool toEnd) {
     emit selectionChanged();
 }
 
+void Player::moveMark(bool end, double seconds) {
+    if (!m_loaded || busy() || !isCurrent(this) || !std::isfinite(seconds) ||
+        seconds < 0 || seconds > m_duration || (end ? m_b : m_a) < 0 ||
+        (end ? seconds <= m_a : m_b >= 0 && seconds >= m_b)) return;
+    stopLoop();
+    setProperty("pause", true);
+    if (end && seconds == m_duration) {
+        m_b = m_duration;
+        emit selectionChanged();
+        return;
+    }
+    jump(seconds);
+    m_moving = end ? Moving::B : Moving::A;
+}
+
 void Player::stopLoop() {
     if (!m_looping) return;
     m_looping = false;
@@ -319,6 +394,7 @@ void Player::stopLoop() {
 }
 
 void Player::resetSelection() {
+    m_moving = Moving::None;
     stopLoop();
     m_a = m_b = -1;
     emit selectionChanged();

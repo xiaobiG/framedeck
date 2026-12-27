@@ -10,7 +10,9 @@ ApplicationWindow {
     minimumWidth: 860; minimumHeight: 530
     visible: true
     color: "#101116"
-    font.family: "Microsoft YaHei UI"
+    readonly property bool mac: Qt.platform.os === "osx"
+    readonly property string digits: mac ? "Menlo" : "Consolas"
+    font.family: mac ? Qt.application.font.family : "Microsoft YaHei UI"
     title: (player.name ? player.name + "  ·  " : "") + "FrameDeck" +
            (persistentData ? "" : "  ·  临时模式") + (missingTools ? "  ·  工具缺失" : "")
 
@@ -21,6 +23,9 @@ ApplicationWindow {
     property string scanError: ""
     property string summary: ""
     property bool sidebar: true
+    property int previewRevision: 0
+    readonly property bool welcome: mac && !media && !active.current && !scanning &&
+                                    !directory.directory && !temporary.count && !hasWork
     property bool settingsReady: false
     property bool userOpened: false
     property bool userPickedOutput: false
@@ -52,13 +57,17 @@ ApplicationWindow {
     readonly property var prefs: prefsMenu.options
     readonly property bool blocked: prefsMenu.visible || tracks.visible || frameFolder.visible || playback.choosing || picker.visible || target.visible || sourceDialog.visible || closeDialog.visible || stopping
     readonly property bool media: player.source.length > 0
-    readonly property bool canClip: media && !player.busy && !bar.pressed && !zones.dragging && player.duration > 0
+    readonly property bool canClip: media && !player.busy && !bar.pressed && !bar.editing && !zones.dragging && player.duration > 0
     readonly property bool selectedRange: player.markA >= 0 && player.markB > player.markA
     readonly property string rangeError: !media ? "请先打开视频" :
         player.markA < 0 ? (player.markB < 0 ? "用 [ 和 ] 标记起止帧" : "请标记 A 点") :
         player.markB < 0 ? "请标记 B 点" : !selectedRange ? "B 点须晚于 A 点" : ""
     readonly property string saved: exports.result
     readonly property int pending: exports.pending
+    readonly property bool hasWork: pending > 0 || (mac && player.frameBusy)
+    readonly property string createError: mac ? "无法创建影片中的 FrameDeck 目录，请更改保存目录" : "无法创建 Clips，请更改保存目录"
+    readonly property string toolError: "Tools 缺少 " + missingTools +
+        (mac ? "，请检查应用包是否完整后重启" : "，请重新解压完整软件包后重启")
     readonly property string lastMessage: exports.message
     readonly property string coral: "#ff8269"
     readonly property string dim: "#a5a9b7"
@@ -83,7 +92,25 @@ ApplicationWindow {
     function acceptFiles(urls) {
         let paths = []
         for (const url of urls) paths.push(player.localPath(url))
+        if (mac && paths.length === 1 && player.isDirectory(paths[0])) {
+            browse(paths[0], true)
+            return
+        }
         library.add(paths, ++selectionRevision)
+    }
+    function playSample() {
+        if (!mac || blocked) return
+        for (let i = 0; i < temporary.count; ++i) {
+            if (temporary.entries.get(i).path === demoClip) {
+                if (active !== temporary) {
+                    checkpoint()
+                    active = temporary
+                }
+                choose(i)
+                return
+            }
+        }
+        library.add([demoClip], ++selectionRevision)
     }
     function checkpoint() {
         if (!active.current || active.current !== player.source || player.busy || player.duration <= 0)
@@ -159,12 +186,12 @@ ApplicationWindow {
         library.initialize(databaseFile, portableBase)
         if (!persistentData)
             notify("数据目录不可写或已被占用，本次不保存进度、任务和偏好")
-        else if (missingTools)
-            notify("Tools 缺少 " + missingTools + "，请重新解压完整软件包")
+        else if (missingTools) notify(toolError)
+        if (mac) root.menuBar = macMenus.createObject(root)
     }
     function toolsReady() {
         if (!missingTools) return true
-        notify("Tools 缺少 " + missingTools + "，请重新解压完整软件包后重启")
+        notify(toolError)
         return false
     }
     Timer {
@@ -175,9 +202,10 @@ ApplicationWindow {
     }
     Connections {
         target: library
-        function onRestored(path, output) {
+        function onRestored(path, output, missingOutput) {
             root.settingsReady = true
-            if (!root.userPickedOutput) root.folder = output || defaultClips
+            // If a selected drive is offline, ask where to save the next job.
+            if (!root.userPickedOutput) root.folder = root.mac && missingOutput ? "" : (output || defaultClips)
             if (root.userOpened) return
             if (!root.selectionRevision && initialVideos.length) {
                 root.active = temporary
@@ -265,6 +293,7 @@ ApplicationWindow {
         previewNotice((end ? "B　" : "A　") + stamp(end ? player.markB : player.markA))
     }
     function loop() {
+        if (bar.editing) return
         if (!selectedRange) return notify(rangeError)
         player.toggleLoop()
         previewNotice(player.looping ? "循环　" + stamp(player.markA) + " – " + stamp(player.markB) : "已停止区间循环")
@@ -273,7 +302,7 @@ ApplicationWindow {
         if (blocked) return
         if (!canClip) return notify(media ? "请等待画面定位完成" : "请先打开视频")
         if (player.frameBusy) return notify("上一张截图还在保存，请稍后再试")
-        if (folder === defaultClips && !player.prepareClips()) return notify("无法创建 Clips，请更改保存目录")
+        if (folder === defaultClips && !player.prepareClips()) return notify(createError)
         frameDestination = folder
         framePng = prefs.png
         player.captureFrame()
@@ -305,7 +334,7 @@ ApplicationWindow {
     function saveCaptured(advance) {
         if (folder === defaultClips && !player.prepareClips()) {
             exports.discard()
-            return notify("无法创建 Clips，请更改保存目录")
+            return notify(createError)
         }
         frozen = true
         advanceSource = advance
@@ -355,13 +384,16 @@ ApplicationWindow {
             if (i >= 0) tasks.remove(i)
         }
     }
-    onPendingChanged: {
-        if (!pending && exitAfterTasks) Qt.callLater(function() { if (!root.pending) root.close() })
+    onHasWorkChanged: {
+        if (!hasWork && exitAfterTasks) Qt.callLater(function() { if (!root.hasWork) root.close() })
     }
     onClosing: close => {
-        if (pending > 0) {
+        if (hasWork) {
             close.accepted = false
-            if (!stopping) closeDialog.open()
+            if (pending === 0) {
+                exitAfterTasks = true
+                notify("正在保存截图，完成后退出")
+            } else if (!stopping) closeDialog.open()
         }
     }
     onLastMessageChanged: if (lastMessage) notify(lastMessage)
@@ -416,15 +448,64 @@ ApplicationWindow {
             }
         }
     }
-    Shortcut { sequence: "Ctrl+O"; enabled: !root.blocked; onActivated: picker.open() }
-    Shortcut { sequence: "Ctrl+Shift+O"; enabled: !root.blocked; onActivated: sourceDialog.open() }
+    Component {
+        id: macMenus
+        MenuBar {
+            Menu {
+                title: "文件"
+                Action { text: "添加视频…"; shortcut: "Ctrl+O"; enabled: !root.blocked; onTriggered: picker.open() }
+                Action { text: "打开目录…"; shortcut: "Ctrl+Shift+O"; enabled: !root.blocked; onTriggered: sourceDialog.open() }
+                Action { text: "播放试剪样片"; enabled: !root.blocked; onTriggered: root.playSample() }
+                Action { text: "更改保存目录…"; enabled: !root.blocked; onTriggered: target.open() }
+                MenuSeparator {}
+                Action { text: "关闭窗口"; shortcut: "Ctrl+W"; onTriggered: root.close() }
+            }
+            Menu {
+                title: "显示"
+                Action {
+                    text: root.prefs.filmstrip ? "隐藏缩略图与波形" : "显示缩略图与波形"
+                    shortcut: "Ctrl+Shift+B"
+                    enabled: !root.blocked
+                    onTriggered: root.prefs.filmstrip = !root.prefs.filmstrip
+                }
+                Action { text: root.sidebar ? "隐藏侧栏" : "显示侧栏"; enabled: !root.full && !root.blocked; onTriggered: root.sidebar = !root.sidebar }
+                MenuSeparator {}
+                Action { text: "放大时间轴"; shortcut: "Ctrl+="; enabled: bar.canZoom; onTriggered: bar.scaleBy(2) }
+                Action { text: "缩小时间轴"; shortcut: "Ctrl+-"; enabled: bar.canZoom && bar.zoomed; onTriggered: bar.scaleBy(.5) }
+                Action { text: "显示完整时间轴"; shortcut: "Ctrl+Shift+0"; enabled: bar.canZoom; onTriggered: bar.fit() }
+                Action { text: "放大至选区"; enabled: bar.canZoom && root.selectedRange; onTriggered: bar.fitSelection() }
+            }
+            Menu {
+                title: "剪辑"
+                Action { text: "快速片段"; enabled: root.canClip && !root.blocked; onTriggered: root.quick() }
+                Action {
+                    objectName: "preciseAction"
+                    text: "精确导出"; shortcut: "Ctrl+E"
+                    enabled: root.canClip && root.selectedRange && !player.precisionError && !root.blocked
+                    onTriggered: root.precise()
+                }
+                Action {
+                    objectName: "copyAction"
+                    text: "复制原文件"; shortcut: "Ctrl+Shift+E"
+                    enabled: root.media && !player.busy && !root.blocked
+                    onTriggered: root.quick(true)
+                }
+                MenuSeparator {}
+                Action { text: "保存并复制截图"; enabled: root.canClip && !root.blocked; onTriggered: root.screenshot() }
+                Action { text: "文件任务"; enabled: !root.blocked; onTriggered: root.taskOpen = !root.taskOpen }
+            }
+        }
+    }
+    Shortcut { sequence: "Ctrl+O"; enabled: !root.mac && !root.blocked; onActivated: picker.open() }
+    Shortcut { sequence: "Ctrl+Shift+O"; enabled: !root.mac && !root.blocked; onActivated: sourceDialog.open() }
     Shortcut { sequence: "Ctrl+B"; enabled: !root.full && !root.blocked; onActivated: root.sidebar = !root.sidebar }
     Shortcut { sequence: "Ctrl+1"; enabled: !root.blocked; onActivated: root.switchList(false) }
     Shortcut { sequence: "Ctrl+2"; enabled: !root.blocked; onActivated: root.switchList(true) }
     Shortcut { sequence: "G"; autoRepeat: false; enabled: !root.blocked; onActivated: root.quick() }
     Shortcut { sequence: "F"; autoRepeat: false; enabled: !root.blocked; onActivated: root.screenMode() }
-    Shortcut { sequence: "Esc"; enabled: (root.full || root.taskOpen) && !root.blocked; onActivated: {
-        if (root.taskOpen) root.taskOpen = false
+    Shortcut { sequence: "Esc"; enabled: (bar.editing || root.full || root.taskOpen) && !root.blocked; onActivated: {
+        if (bar.editing) bar.cancelEdit()
+        else if (root.taskOpen) root.taskOpen = false
         else root.screenMode()
     } }
     Shortcut { sequence: "C"; autoRepeat: false; enabled: root.full && !root.blocked; onActivated: root.overlay = !root.overlay }
@@ -456,35 +537,47 @@ ApplicationWindow {
     Rectangle {
         id: header
         visible: !root.full
-        color: "#191b22"
-        height: visible ? 64 : 0
+        color: root.mac ? "#16171c" : "#191b22"
+        height: visible ? (root.mac ? 60 : 64) : 0
         anchors { left: parent.left; right: parent.right; top: parent.top }
         RowLayout {
             anchors { fill: parent; leftMargin: 21; rightMargin: 18 }
             spacing: 10
-            DeckButton { quiet: true; glyph: "panel"; tip: "切换播放列表   Ctrl + B"; onClicked: root.sidebar = !root.sidebar }
+            DeckButton { visible: !root.welcome; quiet: true; glyph: "panel"; tip: "切换播放列表   Ctrl + B"; onClicked: root.sidebar = !root.sidebar }
             Glyph { kind: "brand"; ink: root.coral; implicitWidth: 31 }
-            Text { text: "FrameDeck"; color: "#f5f6fa"; font { family: "Segoe UI"; pixelSize: 21; weight: Font.DemiBold } }
-            Rectangle { color: "#353841"; implicitWidth: 1; implicitHeight: 20; Layout.leftMargin: 10; Layout.rightMargin: 10 }
-            Text {
-                Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
-                text: player.name || "本地视频"
-                color: root.media ? "#e6e7eb" : root.dim
-                font.pixelSize: 14
+            Text { text: "FrameDeck"; color: "#f5f6fa"; font { family: root.mac ? root.font.family : "Segoe UI"; pixelSize: 21; weight: Font.DemiBold } }
+            Rectangle { visible: !root.welcome; color: "#353841"; implicitWidth: 1; implicitHeight: 24; Layout.leftMargin: 10; Layout.rightMargin: 10 }
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 3
+                Text {
+                    Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
+                    text: root.welcome ? "" : player.name || "本地视频"
+                    color: root.media ? "#f6f7fb" : root.dim
+                    font.pixelSize: 14; font.weight: root.mac ? Font.DemiBold : Font.Normal
+                }
+                Text {
+                    visible: root.mac && !!player.videoInfo
+                    Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                    text: player.videoInfo; color: "#9fa5b4"; font.pixelSize: 11
+                }
             }
             Text {
                 visible: root.index >= 0
                 text: (root.index + 1) + " / " + root.active.count
-                color: root.dim; font { family: "Consolas"; pixelSize: 14 }
+                color: root.dim; font { family: root.digits; pixelSize: 14 }
             }
             DeckButton {
                 visible: !persistentData || !!missingTools
                 text: !persistentData ? "临时模式" : "工具缺失"
-                tip: !persistentData ? "本次不保存进度、任务和偏好" : "请重新解压完整软件包"
-                onClicked: if (!persistentData) root.notify("请关闭其他实例或把软件移动到可写目录后重启")
+                tip: !persistentData ? "本次不保存进度、任务和偏好" : root.toolError
+                onClicked: if (!persistentData) root.notify(root.mac ? "请关闭其他实例或检查数据目录的写入权限" : "请关闭其他实例或把软件移动到可写目录后重启")
                            else root.toolsReady()
             }
-            DeckButton { objectName: "settingsButton"; text: "设置 · " + root.prefs.formatName; quiet: true; tip: "切换输出格式、编码方式和画面操作"; onClicked: prefsMenu.open() }
+            DeckButton {
+                objectName: "settingsButton"
+                text: "设置 · " + root.prefs.formatName + (root.mac && root.width >= 1050 && root.prefs.hardware && root.prefs.output !== 2 ? "  硬编优先" : "")
+                quiet: true; tip: "切换输出格式、编码方式和画面操作"; onClicked: prefsMenu.open()
+            }
             DeckButton { text: "打开目录"; glyph: "open"; tip: "递归浏览视频   Ctrl + Shift + O"; onClicked: sourceDialog.open() }
             DeckButton { text: "添加视频"; glyph: "add"; tip: "添加到临时列表   Ctrl + O"; onClicked: picker.open() }
         }
@@ -494,9 +587,11 @@ ApplicationWindow {
     Playlist {
         id: playlist
         objectName: "playlist"
-        visible: !root.full && root.sidebar
+        visible: !root.full && root.sidebar && !root.welcome
         anchors { left: parent.left; top: header.bottom; bottom: dock.top }
-        width: visible ? Math.max(246, Math.min(334, root.width * 0.24)) : 0
+        width: visible ? Math.max(246, Math.min(334, root.width * (root.mac ? 0.225 : 0.24))) : 0
+        previews: root.mac && root.prefs.filmstrip
+        player: player
         session: root.active
         directoryCount: directory.count
         temporaryCount: temporary.count
@@ -527,7 +622,7 @@ ApplicationWindow {
                 else player.saveFrame(root.frameDestination, root.framePng)
             }
             onFrameSaved: message => { root.frameDestination = ""; root.notify(message) }
-            onFileReset: { zones.reset(); bar.resetDrag() }
+            onFileReset: { zones.reset(); bar.resetDrag(); bar.fit(); ++root.previewRevision }
             onChanged: {
                 if (root.media && !busy && root.prefs.zones && !root.prefs.introduced) {
                     root.prefs.introduced = true
@@ -554,7 +649,7 @@ ApplicationWindow {
             onScreenshot: root.screenshot()
         }
         Rectangle {
-            visible: !root.media
+            visible: !root.media && !root.welcome
             anchors.fill: parent
             color: "#101116"
             Rectangle {
@@ -596,6 +691,16 @@ ApplicationWindow {
                 }
             }
         }
+        Loader {
+            anchors.fill: parent
+            active: root.welcome
+            sourceComponent: Welcome {
+                dragging: drop.containsDrag
+                onPlayDemo: root.playSample()
+                onOpenDirectory: sourceDialog.open()
+                onAddFiles: picker.open()
+            }
+        }
         BusyIndicator { anchors.centerIn: parent; running: player.busy && player.duration === 0 }
     }
 
@@ -605,10 +710,30 @@ ApplicationWindow {
             if (Qt.application.state !== Qt.ApplicationActive) { zones.reset(); bar.resetDrag() }
         }
     }
+    component TimelineButton: Button {
+        required property string tip
+        height: 24; width: 28
+        focusPolicy: Qt.NoFocus
+        hoverEnabled: true
+        Accessible.name: tip
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        ToolTip.text: tip
+        background: Rectangle {
+            radius: 5
+            color: parent.down ? "#465052" : parent.hovered ? "#343842" : "#23262e"
+        }
+        contentItem: Text {
+            text: parent.text
+            font { pixelSize: text === "+" || text === "−" ? 17 : 11; weight: Font.Medium }
+            color: !parent.enabled ? "#797f8e" : parent.hovered ? "#81f0d2" : "#d0d6e1"
+            verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
+        }
+    }
     Rectangle {
         id: dock
         objectName: "dock"
-        visible: !root.full || root.overlay
+        visible: root.full ? root.overlay : !root.welcome
         readonly property real dx: Math.max(0, parent.width - width)
         readonly property real dy: Math.max(0, parent.height - height)
         x: root.full ? Math.min(dx, Math.max(0, dx * root.prefs.dockX)) : 0
@@ -631,29 +756,99 @@ ApplicationWindow {
             Rectangle { anchors.centerIn: parent; width: 66; height: 4; radius: 2; color: "#787d8c" }
         }
         readonly property bool compact: width < 1140
-        height: 166; radius: root.full ? 16 : 0
-        color: root.full ? "#ef181a21" : "#191b22"
+        readonly property bool film: root.mac && !root.full && root.prefs.filmstrip && player.duration > 0
+        readonly property bool small: root.height < 650
+        // The waveform belongs to the source. Recreating the strip after
+        // fullscreen must not start another scan of a potentially long clip.
+        readonly property bool wantWave: root.mac && player.audioStream >= 0 &&
+                                         player.duration > 0 && root.prefs.filmstrip
+        onWantWaveChanged: {
+            loadWave.stop()
+            if (wantWave) loadWave.start()
+            else if (root.mac) audioEnvelope.load("", -1, 0)
+        }
+        Timer {
+            id: loadWave
+            interval: 180
+            onTriggered: if (dock.wantWave) audioEnvelope.load(player.source, player.audioStream, player.duration)
+        }
+        readonly property bool audio: film && wantWave && !audioEnvelope.failed
+        readonly property int waveHeight: audio ? (small ? 17 : 26) : 0
+        readonly property int extra: film ? (small ? 33 : 49) + waveHeight : 0
+        height: root.welcome && !root.full ? 0 : 166 + extra; radius: root.full ? 16 : 0
+        color: root.full ? "#ef181a21" : root.mac ? "#16171c" : "#191b22"
         border.width: root.full ? 1 : 0; border.color: "#484952"
         RowLayout {
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22; topMargin: 10 }
             spacing: 15
-            Text { text: root.stamp(bar.pressed ? bar.value : player.displayPosition); font { family: "Consolas"; pixelSize: 14 } color: "#edf0f5" }
+            Column {
+                spacing: dock.small ? 4 : 9
+                Text { text: root.stamp(bar.pressed ? bar.value : player.displayPosition); font { family: root.digits; pixelSize: 14 } color: dock.film ? root.coral : "#edf0f5" }
+                Row {
+                    visible: dock.film; spacing: 2
+                    TimelineButton { objectName: "zoomOut"; text: "−"; tip: "缩小时间轴   ⌘−"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.scaleBy(.5) }
+                    TimelineButton {
+                        objectName: "zoomReset"; width: 43
+                        text: bar.zoom < 1000 ? Number(bar.zoom.toPrecision(3)) + "×" : Number((bar.zoom/1000).toPrecision(2)) + "k×"
+                        tip: "显示全片   ⇧⌘0"; enabled: bar.canZoom; onClicked: bar.fit()
+                    }
+                    TimelineButton { objectName: "zoomIn"; text: "+"; tip: "放大时间轴   ⌘="; enabled: bar.canZoom && bar.span > .25; onClicked: bar.scaleBy(2) }
+                }
+            }
             Slider {
                 id: bar
                 objectName: "scrubber"
                 property real requested: -1
-                Layout.fillWidth: true; implicitHeight: 28
+                Layout.fillWidth: true; implicitHeight: 28 + dock.extra
+                Accessible.name: "视频时间轴"
+                padding: dock.film ? 0 : 6
                 enabled: player.duration > 0
                 focusPolicy: Qt.NoFocus
-                from: 0; to: Math.max(0.001, player.duration)
+                readonly property bool editing: !!filmLoader.item && filmLoader.item.editing
+                readonly property bool canZoom: dock.film && !root.blocked && !pressed && !editing
+                readonly property real total: Math.max(.001, player.duration)
+                property point view: Qt.point(0, 0)
+                property bool follow: true
+                from: dock.film ? view.x : 0
+                to: dock.film && view.y > 0 ? Math.min(total, view.y) : total
+                readonly property real span: Math.max(.001, to - from)
+                readonly property real zoom: total / span
+                readonly property bool zoomed: zoom > 1.00001
+                function fit() { view = Qt.point(0, 0); follow = true }
+                function show(start, length) {
+                    if (length >= total - .00001) { fit(); return }
+                    const left = Math.min(total - length, Math.max(0, start))
+                    view = Qt.point(left, left + length)
+                    follow = player.position >= left && player.position <= left + length
+                }
+                function pan(left) { if (canZoom && zoomed) show(left, span) }
+                function scaleBy(factor, anchor) {
+                    if (!canZoom || !(factor > 0)) return
+                    if (anchor === undefined)
+                        anchor = player.position >= from && player.position <= to ? (player.position-from)/span : .5
+                    const size = Math.max(.25, Math.min(total, span / factor))
+                    show(from + (span - size) * anchor, size)
+                }
+                function fitSelection() {
+                    if (!root.selectedRange || !canZoom) return
+                    const size = Math.max(.25, (player.markB - player.markA) * 1.28)
+                    show((player.markA + player.markB - size)/2, size)
+                }
+                function cancelEdit() { if (filmLoader.item) filmLoader.item.cancelEdit() }
+                readonly property real clock: player.position
+                onClockChanged: {
+                    if (!zoomed || !canZoom || player.busy || player.paused || filmLoader.item?.panning) return
+                    if (clock >= from && clock <= to) follow = true
+                    else if (follow) show(clock - .1*span, span)
+                }
                 Binding on value {
                     when: !bar.pressed
-                    value: player.displayPosition
+                    value: Math.max(bar.from, Math.min(bar.to, player.displayPosition))
                     restoreMode: Binding.RestoreNone
                 }
                 live: true
                 property bool tracking: false
-                function resetDrag() { tracking = false; requested = -1; dragPreview.stop() }
+                function resetDrag() { tracking = false; requested = -1; dragPreview.stop(); cancelEdit() }
                 Timer {
                     id: dragPreview
                     interval: 80
@@ -671,6 +866,7 @@ ApplicationWindow {
                     }
                 }
                 background: Rectangle {
+                    visible: !dock.film
                     x: bar.leftPadding; y: (bar.height - height)/2
                     width: bar.availableWidth; height: 4; radius: 2; color: "#383c46"
                     Rectangle { width: bar.visualPosition * parent.width; height: 4; radius: 2; color: root.coral }
@@ -693,18 +889,39 @@ ApplicationWindow {
                     }
                 }
                 handle: Rectangle {
+                    visible: !dock.film
                     x: bar.leftPadding + bar.visualPosition * (bar.availableWidth-width)
                     y: (bar.height-height)/2
-                    width: 13; height: width; radius: 7; color: bar.pressed ? "white" : root.coral
+                    width: dock.film ? 0 : 13; height: width; radius: 7; color: bar.pressed ? "white" : root.coral
+                }
+                Loader {
+                    id: filmLoader
+                    anchors.fill: parent
+                    active: dock.film
+                    sourceComponent: Filmstrip {
+                        mediaPlayer: player
+                        waveHeight: dock.waveHeight
+                        slider: bar
+                        stamp: root.stamp
+                        revision: root.previewRevision
+                    }
                 }
             }
-            Text { text: root.stamp(player.duration); font { family: "Consolas"; pixelSize: 14 } color: root.dim }
+            Column {
+                spacing: dock.small ? 4 : 9
+                Text { text: root.stamp(player.duration); font { family: root.digits; pixelSize: 14 } color: root.dim }
+                Row {
+                    visible: dock.film; spacing: 3
+                    TimelineButton { objectName: "fitSelection"; width: 50; text: "选区"; tip: "放大至 A/B 选区"; enabled: bar.canZoom && root.selectedRange; onClicked: bar.fitSelection() }
+                    TimelineButton { objectName: "fitAll"; width: 48; text: "全片"; tip: "显示全片   ⇧⌘0"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.fit() }
+                }
+            }
         }
         RowLayout {
-            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 45; leftMargin: 16; rightMargin: 18 }
+            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 45 + dock.extra; leftMargin: 16; rightMargin: 18 }
             spacing: dock.compact ? 5 : 7
             DeckButton { quiet: true; glyph: "back"; tip: "上一条   ↑"; enabled: root.active.count > 1; onClicked: root.choose(root.index - 1) }
-            DeckButton { glyph: player.paused || !root.media ? "play" : "pause"; tip: "播放 / 暂停   K"; enabled: root.media; onClicked: player.toggle() }
+            DeckButton { primary: root.mac; glyph: player.paused || !root.media ? "play" : "pause"; tip: "播放 / 暂停   K"; enabled: root.media; onClicked: player.toggle() }
             DeckButton { quiet: true; glyph: "next"; tip: "下一条   ↓"; enabled: root.active.count > 1; onClicked: root.choose(root.index + 1) }
             DeckButton {
                 objectName: "modeControl"
@@ -723,13 +940,13 @@ ApplicationWindow {
             }
             Item { visible: dock.width < 980 && !root.pending; Layout.fillWidth: true }
             DeckButton { quiet: true; glyph: "open"; text: dock.compact ? "" : root.folder ? "更改目录" : "保存到"; tip: root.folder || "选择保存目录"; onClicked: target.open() }
-            DeckButton { quiet: true; glyph: "copy"; text: dock.compact ? "" : "复制"; tip: "复制原文件   F4"; enabled: root.media && !player.busy; onClicked: root.quick(true) }
-            DeckButton { glyph: "cut"; primary: true; text: "快速片段"; keyHint: "G"; tip: root.prefs.formatName + " · 前 2 秒与后 3 秒，优先对齐关键帧直拷"; enabled: root.canClip; onClicked: root.quick() }
+            DeckButton { objectName: "copySource"; quiet: true; glyph: "copy"; text: dock.compact ? "" : "复制"; tip: root.mac ? "复制原文件   ⇧⌘E / F4" : "复制原文件   F4"; enabled: root.media && !player.busy; onClicked: root.quick(true) }
+            DeckButton { objectName: "quickClip"; glyph: "cut"; primary: !root.mac || !root.selectedRange; text: "快速片段"; keyHint: "G"; tip: root.prefs.formatName + " · 前 2 秒与后 3 秒，优先对齐关键帧直拷"; enabled: root.canClip; onClicked: root.quick() }
             DeckButton { objectName: "tasksButton"; glyph: "tasks"; text: root.pending ? "任务 " + root.pending : "任务"; tip: "文件任务   T"; onClicked: root.taskOpen = !root.taskOpen }
             DeckButton { quiet: true; glyph: root.full ? "shrink" : "expand"; tip: "全屏   F"; onClicked: root.screenMode() }
         }
         RowLayout {
-            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 90; leftMargin: 16; rightMargin: 18 }
+            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 90 + dock.extra; leftMargin: 16; rightMargin: 18 }
             spacing: dock.compact ? 4 : 7
             DeckButton { objectName: "stepBack"; quiet: true; glyph: "stepBack"; enabled: root.canClip; tip: "暂停并退一帧   ,"; onClicked: player.step(false) }
             DeckButton { objectName: "stepNext"; quiet: true; glyph: "stepNext"; enabled: root.canClip; tip: "暂停并进一帧   ."; onClicked: player.step(true) }
@@ -738,10 +955,12 @@ ApplicationWindow {
                 DeckButton {
                     required property int index
                     readonly property real time: index ? player.markB : player.markA
+                    selected: root.mac && time >= 0
                     objectName: index ? "setB" : "setA"
                     Layout.preferredWidth: dock.compact ? 139 : 161
                     enabled: root.canClip
-                    text: (index ? "B   " : "A   ") + (time >= 0 ? root.stamp(time) : index ? "标记终点" : "标记起点")
+                    text: (index ? "B" : "A") + (selected && dock.compact ? " " : "   ") +
+                          (time >= 0 ? root.stamp(time) : index ? "标记终点" : "标记起点")
                     keyHint: time >= 0 ? "" : index ? "]" : "["
                     tip: index ? "设为结束帧（不包含）   ]     设到片尾   Ctrl + ]" : "设为起始帧（包含）   ["
                     onClicked: root.mark(index === 1)
@@ -750,7 +969,7 @@ ApplicationWindow {
             DeckButton {
                 objectName: "loopControl"; primary: player.looping
                 text: player.looping ? "停止循环" : "循环"; keyHint: "L"
-                enabled: (root.canClip || player.looping) && root.selectedRange
+                enabled: !bar.editing && (root.canClip || player.looping) && root.selectedRange
                 tip: "循环预览 A 到 B   L"; onClicked: root.loop()
             }
             DeckButton {
@@ -764,10 +983,11 @@ ApplicationWindow {
                 color: player.precisionError || (player.markB >= 0 && player.markA >= 0 && !root.selectedRange) ?
                     "#ffb38a" : root.selectedRange ? "#8ae5d7" : root.dim
                 text: player.precisionError || root.rangeError ||
-                      (root.stamp(player.markB - player.markA) + (dock.compact ? "" : "    ·    不含终点帧"))
+                      ((root.mac && !dock.compact ? "选区    " : "") + root.stamp(player.markB - player.markA) + (dock.compact ? "" : "    ·    不含终点帧"))
             }
             DeckButton {
-                objectName: "exportRange"; text: "精确导出"; keyHint: "F5"
+                objectName: "exportRange"; text: "精确导出"; keyHint: root.mac ? "⌘E" : "F5"
+                primary: root.mac && root.selectedRange
                 tip: root.prefs.smart ? "按原速和原音量精剪，优先复制兼容的完整帧组" : "按原速和原音量精剪，选区整段重编码"
                 enabled: root.canClip && root.selectedRange && !player.precisionError
                 onClicked: root.precise()
@@ -776,9 +996,13 @@ ApplicationWindow {
         Text {
             anchors { left: parent.left; leftMargin: 23; right: parent.right; rightMargin: 22; bottom: parent.bottom; bottomMargin: 11 }
             color: root.dim; font.pixelSize: 12; elide: Text.ElideMiddle; textFormat: Text.PlainText
+            ToolTip.visible: root.mac && !root.full && !!root.folder && outputHover.hovered
+            ToolTip.text: root.folder
+            HoverHandler { id: outputHover }
             text: root.full ? "C   隐藏剪辑条       T   任务       Esc   退出全屏" :
                 (root.isTemporary ? "空格   播放 / 暂停" : "空格   复制并预览下一条     K   播放 / 暂停") +
-                (root.folder ? "       ·       保存到    " + root.folder : "       ·       保存到 Clips")
+                (dock.film && !dock.compact ? "       滚动缩放时间轴    ·    拖动 A / B 微调" : "") +
+                (root.folder ? "       ·       保存到    " + (root.mac ? root.folder.split("/").pop() || "/" : root.folder) : "       ·       保存时选择目录")
         }
     }
 
@@ -886,7 +1110,7 @@ ApplicationWindow {
     }
     Rectangle {
         id: toast
-        visible: toastTime.running
+        visible: toastTime.running && !bar.hovered
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
         anchors.bottomMargin: dock.visible && dock.y >= 90 ? root.height - dock.y + 20 : 28
         color: "#f0232630"; radius: 11; border.color: "#424550"

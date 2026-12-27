@@ -12,6 +12,7 @@
 #include <cmath>
 
 int exerciseLibrary(QQuickWindow *window, const QDir &dir, const QString &phase);
+int exercisePlayback(QQuickWindow *window, const QDir &dir);
 
 namespace {
 bool visibleFrame(QQuickWindow *w) {
@@ -159,6 +160,10 @@ int exercise(QQuickWindow *w, const QDir &dir) {
 void runSmoke(QQuickWindow *window, const QString &folder) {
     QTimer::singleShot(0, window, [window, folder] {
         const auto phase = qEnvironmentVariable("FRAMEDECK_LIBRARY_TEST");
+        if (phase == "playback") {
+            QCoreApplication::exit(exercisePlayback(window, QDir(folder)));
+            return;
+        }
         QCoreApplication::exit(phase.isEmpty() ? exercise(window, QDir(folder))
                                               : exerciseLibrary(window, QDir(folder), phase));
     });

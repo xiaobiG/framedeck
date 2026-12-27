@@ -4,12 +4,16 @@ use std::path::Path;
 use support::{damage, precise, sample, streams};
 
 #[test]
-#[ignore = "requires ./scripts/stage.ps1 -Name FrameDeck-Test"]
+#[ignore = "requires the staged Windows test build or the macOS app"]
 fn staged_player_decodes_and_validates_recovery_fragment() {
     let tools = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
-        .join("out/FrameDeck-Test/Tools");
+        .join(if cfg!(target_os = "macos") {
+            "build-macos/FrameDeck.app/Contents/MacOS/Tools"
+        } else {
+            "out/FrameDeck-Test/Tools"
+        });
     framedeck_core::use_media_tools(tools);
     let tmp = tempfile::tempdir().unwrap();
     let path = sample(

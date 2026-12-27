@@ -305,6 +305,7 @@ name = "framedeck-core"
 version = "0.1.0"
 dependencies = [
  "infer",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",

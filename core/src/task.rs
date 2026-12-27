@@ -471,7 +471,21 @@ pub(crate) fn available(folder: &Path) -> Option<u64> {
     (ok != 0).then_some(free)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(crate) fn available(folder: &Path) -> Option<u64> {
+    use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
+    let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
+    let mut stats = MaybeUninit::<libc::statfs>::uninit();
+    // Darwin statfs exposes 64-bit block counts even for very large volumes.
+    // The path is NUL-terminated and the output is initialized on success.
+    if unsafe { libc::statfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let stats = unsafe { stats.assume_init() };
+    Some(stats.f_bavail.saturating_mul(u64::from(stats.f_bsize)))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn available(_: &Path) -> Option<u64> {
     None
 }
@@ -488,6 +502,18 @@ mod tests {
         );
         #[cfg(windows)]
         assert_eq!(write_error(io::Error::from_raw_os_error(112)), NO_SPACE);
+        #[cfg(target_os = "macos")]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let free = available(dir.path()).unwrap();
+            assert!(free > 0 && free < u64::MAX);
+            assert_eq!(check_space(free + 1, Some(free)).unwrap_err(), NO_SPACE);
+            assert!(available(&dir.path().join("missing")).is_none());
+            assert_eq!(
+                write_error(io::Error::from_raw_os_error(libc::ENOSPC)),
+                NO_SPACE
+            );
+        }
         assert!(check_space(1024, Some(1024)).is_ok());
     }
 }

@@ -1,6 +1,10 @@
 # 构建、测试与发布
 
-## 构建环境
+## macOS 本机开发版
+
+Apple Silicon 的播放、剪辑和恢复验证见[本地构建与测试](macos.md)。开发构建依赖本机动态库。完成普通构建后可用 `python3 -B scripts/package-macos.py out/M4/FrameDeck.app --zip` 生成本地 arm64 应用和 ZIP，目标路径必须尚未使用。当前发布流程仅生成 Windows 绿色包。
+
+## Windows 构建环境
 
 使用 Windows x64 和 PowerShell 7，从仓库根目录执行命令。安装 Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载、MSVC v143、Windows SDK 和 C++ CMake 工具，需要 CMake 3.24 或更高版本、Ninja、Git、Python 3.12（含 pip）、curl、tar 及安装在默认位置的 7-Zip。运行窗口和交互测试需要 OpenGL。
 

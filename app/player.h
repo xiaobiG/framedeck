@@ -10,6 +10,8 @@ class Player : public MpvAbstractItem {
     Q_OBJECT
     Q_PROPERTY(QString source READ source NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
+    Q_PROPERTY(QString videoInfo READ videoInfo NOTIFY videoInfoChanged)
+    Q_PROPERTY(int audioStream READ audioStream NOTIFY videoInfoChanged)
     Q_PROPERTY(double position READ position NOTIFY changed)
     Q_PROPERTY(double displayPosition READ displayPosition NOTIFY changed)
     Q_PROPERTY(double duration READ duration NOTIFY changed)
@@ -31,6 +33,9 @@ public:
     Player();
     QString source() const { return m_path; }
     QString name() const;
+    QString videoInfo() const { return m_videoInfo; }
+    int audioStream() const { return m_audioStream; }
+    Q_INVOKABLE static QString previewKey(const QString &path);
     double position() const { return m_position; }
     double displayPosition() const { return m_target < 0 ? m_position : m_target; }
     double duration() const { return m_duration; }
@@ -53,6 +58,7 @@ public:
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void step(bool forward);
     Q_INVOKABLE void mark(bool end, bool toEnd = false);
+    Q_INVOKABLE void moveMark(bool end, double seconds);
     Q_INVOKABLE void resetSelection();
     Q_INVOKABLE void toggleLoop();
     Q_INVOKABLE void setSpeed(double rate);
@@ -60,6 +66,7 @@ public:
     Q_INVOKABLE void adjustVolume(int delta);
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE QVariantMap snapshot();
+    static QString defaultClips();
     Q_INVOKABLE bool prepareClips();
     Q_INVOKABLE QVariantMap exportTracks();
     bool frameBusy() const { return m_saving || !m_frame.isNull(); }
@@ -67,9 +74,11 @@ public:
     Q_INVOKABLE void saveFrame(const QString &directory, bool png);
     void shutdown();
     Q_INVOKABLE QString localPath(const QUrl &url) const;
+    Q_INVOKABLE bool isDirectory(const QString &path) const;
     Q_INVOKABLE bool showFolder(const QString &path) const;
 
 signals:
+    void videoInfoChanged();
     void changed();
     void fileReset();
     void frameBusyChanged();
@@ -84,7 +93,7 @@ signals:
 private:
     void completed();
     void stopLoop();
-    void resetSeek();
+    void resetSeek(bool fileChanged = true);
     void sendSeek();
     void beginSeek();
     QImage m_frame;
@@ -98,6 +107,10 @@ private:
     void observe(const QString &key, const QVariant &value);
     void fail(const QString &description);
     QString m_path;
+    QString m_videoInfo;
+    int m_audioStream = -1;
+    enum class Moving { None, A, B };
+    Moving m_moving = Moving::None;
     QString m_decoder;
     QString m_precisionError;
     double m_a = -1;

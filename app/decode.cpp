@@ -26,9 +26,15 @@ int decodeFragment(const QStringList &args) {
     const auto set = [&](const char *key, const QByteArray &value) {
         return mpv_set_option_string(mpv.get(), key, value.constData()) >= 0;
     };
-    for (auto key : {"config", "terminal", "load-scripts", "autoload-files", "load-unsafe-playlists",
-                     "audio-file-auto", "sub-auto", "resume-playback", "ytdl", "hwdec", "audio", "sub"})
+    for (auto key : {"config", "terminal", "autoload-files", "load-unsafe-playlists",
+                     "audio-file-auto", "sub-auto", "resume-playback", "hwdec", "audio", "sub"})
         if (!set(key, "no")) return 4;
+    // libmpv omits these options when the corresponding scripting engines
+    // are compiled out. If supported, they must be disabled successfully.
+    for (auto key : {"load-scripts", "ytdl"}) {
+        const int result = mpv_set_option_string(mpv.get(), key, "no");
+        if (result < 0 && result != MPV_ERROR_OPTION_NOT_FOUND) return 4;
+    }
     if (!set("o", out.toUtf8()) || !set("of", "matroska") || !set("ovc", "ffv1") ||
         !set("start", QByteArray::number(a / 1e6, 'f', 6)) ||
         !set("end", QByteArray::number(b / 1e6, 'f', 6)) ||

@@ -38,7 +38,7 @@ def check_sources(paths):
         check(allowed.match(path) and p.is_file() and not p.is_symlink(), "Unexpected tracked path")
         check(not re.search(r"(?i)(?:^|/)(?:Data|Clips|\.deps|\.env|build|out|target)(?:/|$)", path),
               "Generated or private directory in index")
-        check(p.suffix.lower() in {".cpp", ".h", ".in", ".rs", ".ps1", ".qml", ".py", ".toml",
+        check(path == "app/previews.mm" or p.suffix.lower() in {".cpp", ".h", ".in", ".rs", ".ps1", ".qml", ".py", ".toml",
                                    ".txt", ".md", ".yml", ".lock", ""}, "Review unexpected file type")
         content = read(path)
         check("\0" not in content and not private.search(content), f"Review possible private data in {path}")
