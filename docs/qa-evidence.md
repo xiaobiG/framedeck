@@ -2,11 +2,13 @@
 
 [返回设计矩阵](qa-matrix.md) · [按编号查用例](qa-cases.md) · [构建说明](building.md)
 
-编号用于定位测试逻辑和输出标记，和用例是多对多关系。仓库保留可复现的测试和判断依据，不存放个人运行日志。R 对应 Rust 测试，U 对应窗口断言及其成品检查，V 对应视频包校验，Z 对应绿色包检查。运行时的数量、时间和编码器名称可以变化。
+编号用于定位测试逻辑和输出标记，和用例是多对多关系。仓库保留可复现的测试和判断依据，不存放个人运行日志。R 对应 Rust 测试，U 对应窗口交互及成品检查，V 对应视频包校验，Z 对应应用封装检查。运行时的数量、时间和编码器名称可以变化。
 
 ## 执行组
 
-在 PowerShell 7 中完成构建环境准备，执行 `. ./scripts/env.ps1`。运行桌面回归前先执行 `./scripts/build.ps1 -Smoke`、`./scripts/stage.ps1 -Name FrameDeck-Test`。正式 ZIP 另用 `./scripts/portable.ps1` 重新构建，排除测试驱动。
+macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆盖 U106 至 U115，U116 在普通包上单独验证。独立封装按 Z24 复核。
+
+下表为 Windows 流程。在 PowerShell 7 中完成构建环境准备，执行 `. ./scripts/env.ps1`。运行桌面回归前先执行 `./scripts/build.ps1 -Smoke`、`./scripts/stage.ps1 -Name FrameDeck-Test`。正式 ZIP 另用 `./scripts/portable.ps1` 重新构建，排除测试驱动。
 
 | 执行组 | 范围 | 命令或步骤 | 条件 |
 | --- | --- | --- | --- |
@@ -187,6 +189,7 @@
 | U113 | Mac 手柄 | [tests/library.cpp](../tests/library.cpp) · [窗口及成品核验](../scripts/test-macos-workflow.py) | `PASS handle snaps to displayed frame`、`PASS drag cancelled`、`PASS VFR handle time`、`PASS same frame refused`、`PASS new seek cancels pending trim` |
 | U114 | Mac 预览偏好 | [tests/library.cpp](../tests/library.cpp) · [独立进程](../scripts/test-macos-workflow.py) | `PASS first clip uses persisted preview`、`PASS zero volume and default destination restored`、`PASS invalid preview values ignored`、`PASS temporary instance cannot overwrite saved preferences` |
 | U115 | Mac 默认目录 | [tests/library.cpp](../tests/library.cpp) · [副本核对](../scripts/test-macos-workflow.py) | `PASS cancel keeps default directory`、`PASS accept new default directory`、`PASS restored folder contains original demo bytes`、`PASS restore platform default` |
+| U116 | Mac 普通包交互 | [原生面板复测步骤和结果](macos.md#正式版偏好复核) | 在安装版独立操作，核对重启后的音量、静音、倍速、实际写入的三份文件及原声。此项需在桌面复测，不随 Qt 测试脚本执行。 |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |
