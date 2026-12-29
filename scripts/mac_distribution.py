@@ -19,7 +19,7 @@ RELEASES = f"https://github.com/{REPOSITORY}/releases"
 FEED = RELEASES + "/latest/download/appcast.xml"
 ACCOUNT = "io.github.xiaobig.FrameDeck"
 UPDATE_SETTINGS = dict(SUFeedURL=FEED, SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False,
-                       SUScheduledCheckInterval=86400, SURequireSignedFeed=True,
+                       SUScheduledCheckInterval=86400, SURequireSignedFeed=True, SUVerifyUpdateBeforeExtraction=True,
                        SURequireFeedBundleIdentifier=True, SUSendProfileInfo=False,
                        SUAllowsPackageUpdates=False, SUAllowsKeyRotationBeforeExtraction=False)
 WHEELS = {

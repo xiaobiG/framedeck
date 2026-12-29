@@ -6,7 +6,7 @@
 
 ## 执行组
 
-macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆盖 U106 至 U115，U116 在普通包上单独验证。独立封装按 Z24 复核。0.8.0 新增 U117、Z25 和 Z26，分别检查更新偏好、DMG 与发布保护。
+macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆盖 U106 至 U115，U116 在普通包上单独验证。独立封装按 Z24 复核。0.8.0 新增 U117、Z25 至 Z27，分别检查更新偏好、DMG、发布保护与更新组件启动。
 
 下表为 Windows 流程。在 PowerShell 7 中完成构建环境准备，执行 `. ./scripts/env.ps1`。运行桌面回归前先执行 `./scripts/build.ps1 -Smoke`、`./scripts/stage.ps1 -Name FrameDeck-Test`。正式 ZIP 另用 `./scripts/portable.ps1` 重新构建，排除测试驱动。
 
@@ -218,3 +218,4 @@ macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆�
 | Z24 | Mac 本地普通包 | [封装](../scripts/package-macos.py) · [独立验证](../scripts/test-macos.py) | 按[本机说明](macos.md#独立封装)解压并执行 `--verify` 和 `--decode-only`，核对 `all links inside the bundle or macOS, signature valid` 及两组 `FFV1 frames 78..101, no overwrite` |
 | Z25 | Mac 拖放安装包 | [制作和核验](../scripts/dmg-macos.py) · [发布预检](../scripts/release-macos.py) | `PASS mounted DMG`、`Local review only`。确认本地普通包只有说明，没有更新清单 |
 | Z26 | Mac 发行保护 | [离线单测](../scripts/test-macos-release.py) · [发行流程](macos-release.md) | 验证版本与标识、清单字段、错误公钥、缺少签名、已有输出及摘要错误。测试隔离外部命令，不上传或签名 |
+| Z27 | Mac 更新组件 | [隔离测试](../scripts/test-macos-sparkle.py) · [启动入口](../tests/updates.mm) | `PASS packaged Sparkle started with checks and downloads off`，仅此测试使用独立的临时应用标识 |

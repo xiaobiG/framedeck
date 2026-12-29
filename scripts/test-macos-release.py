@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from mac_distribution import ACCOUNT, RELEASES, ROOT, public_key
+from mac_distribution import ACCOUNT, RELEASES, ROOT, UPDATE_SETTINGS, public_key
 
 release = runpy.run_path(str(ROOT / "scripts/release-macos.py"))
 dmg = runpy.run_path(str(ROOT / "scripts/dmg-macos.py"))
@@ -54,6 +54,15 @@ class ReleaseChecks(unittest.TestCase):
                         dict(CFBundleIdentifier="different")]:
             with self.assertRaises(SystemExit):
                 release["release_version"]({**self.info, **changes})
+
+    def test_sparkle_startup_policy(self):
+        # Sparkle refuses to start with a required signed feed unless the
+        # download is also verified before extraction.
+        for option in ("SURequireFeedBundleIdentifier", "SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction"):
+            self.assertIs(UPDATE_SETTINGS[option], True)
+        for option in ("SUAllowsKeyRotationBeforeExtraction", "SUAllowsPackageUpdates",
+                       "SUEnableAutomaticChecks", "SUAutomaticallyUpdate", "SUSendProfileInfo"):
+            self.assertIs(UPDATE_SETTINGS[option], False)
 
     def test_public_key(self):
         for invalid in ["", "n/a", base64.b64encode(bytes(32)).decode(), base64.b64encode(bytes(64)).decode()]:

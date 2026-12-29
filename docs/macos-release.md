@@ -26,6 +26,21 @@ python3 -B scripts/release-macos.py out/local/FrameDeck.app --artifacts out/loca
 
 安装前退出旧版并保留备份。打开 DMG，将左侧 FrameDeck 拖入右侧「应用程序」。从「应用程序」启动。留意 macOS 对未经公证软件的提示，不要关闭系统安全保护。升级和回退前分别备份[数据、原片与成品](configuration.md#数据文件和覆盖路径)。
 
+## 在本地验证更新组件
+
+[更新组件启动测试](../scripts/test-macos-sparkle.py)使用安装包内的 Sparkle、实际的 [Mac 更新代码](../app/updates.mm)和独立的临时应用标识。它验证框架能启动、默认不检查也不下载，且没有退回普通检查模式。不申请签名身份，不访问登录钥匙串，不执行升级。
+
+在准备好 SDK 的仓库内运行。以下随机值只用于检验公钥字段和初始化路径，没有对应的发行私钥。测试包不可安装或发布。测试结束后执行普通构建以清除测试配置。
+
+```sh
+python3 -B scripts/build-macos.py --sparkle-public-key "$(openssl rand -base64 32)"
+python3 -B scripts/package-macos.py out/update-test/FrameDeck.app
+python3 -B scripts/test-macos-sparkle.py out/update-test/FrameDeck.app
+python3 -B scripts/build-macos.py
+```
+
+Sparkle 2.11.1 要求启用签名清单时同时开启解压前校验。构建和封装都核对 `SURequireSignedFeed`、`SURequireFeedBundleIdentifier`、`SUVerifyUpdateBeforeExtraction`，并禁用安装器包和解压前密钥轮换。
+
 ## 准备可发布版本
 
 以下步骤只用于有发布权限的维护者。按需独立执行。当前仓库未附带证书、签名私钥、公证凭据或正式版更新源文件。
@@ -79,4 +94,4 @@ python3 -B scripts/release-macos.py out/signed/FrameDeck.app --artifacts out/sig
 
 - 在 GitHub 审核草稿及附件。公开发布时将本次 Mac 正式版设为 Latest。普通版读取 `/releases/latest`，只接受已上传且名称、仓库、标签与架构都匹配的 DMG。Sparkle 使用 [Latest 的更新清单](https://github.com/xiaobiG/framedeck/releases/latest/download/appcast.xml)。这两个入口共享仓库级 Latest，Windows 预发布不占用它。若改用多平台正式版，先调整更新通道。
 - 发布后从独立设备重新下载、核验摘要及签名，在旧版测试库实测更新与重启，再验证文件任务保护、设置与续播。若发布有误，暂停更新并发布更高版本的修复包。保留旧版本的校验记录，不原地替换已发布附件。
-- 0.8.0 本机已验证普通包、更新查询和带临时测试公钥的框架封装。测试公钥不进入普通包。真实 Developer ID、公证、签名更新安装和 GitHub 发布需要另行验收。
+- 0.8.0 本机已验证普通包、更新查询和带临时测试公钥的框架封装及启动。测试公钥不进入普通包。真实 Developer ID、公证、签名更新安装和 GitHub 发布需要另行验收。

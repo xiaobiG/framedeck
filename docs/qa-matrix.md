@@ -4,7 +4,7 @@
 
 ## 怎样选用例
 
-Mac 安装包与更新功能按 PKG-08 至 PKG-10、DATA-11 复核。[离线测试](../scripts/test-macos-release.py)覆盖发布检查的输入与拒绝路径，[窗口专项](../scripts/test-macos-workflow.py)默认离线，附加 `--online` 才请求 GitHub。真实证书、公证、联网安装与重启单独记录，详见[发行说明](macos-release.md)。
+Mac 安装包与更新功能按 PKG-08 至 PKG-11、DATA-11 复核。[离线测试](../scripts/test-macos-release.py)覆盖发布检查的输入与拒绝路径，[窗口专项](../scripts/test-macos-workflow.py)默认离线，附加 `--online` 才请求 GitHub。真实证书、公证、联网安装与重启单独记录，详见[发行说明](macos-release.md)。
 
 修改[播放与保存偏好](../app/Preferences.qml)时，运行 DATA-07 至 DATA-10 和 SAFE-09。跨进程核对预览音量、静音、倍速和默认目录，分别验证临时实例、失效路径与原音导出。Mac 窗口脚本使用 Qt 文件夹对话框及合成路径。另用[普通包](macos.md#正式版偏好复核)验证 macOS 原生文件夹选择器。Windows 需独立验证。
 
