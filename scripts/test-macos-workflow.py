@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess as sp
 import sqlite3
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,14 +155,29 @@ def check_preferences(app, work):
             "restored folder contains original demo bytes")
     invalid = work / "invalid"
     invalid.mkdir()
-    (invalid / "preferences.ini").write_text("[General]\nvolume=200\nmuted=bad\nspeed=-1\n")
+    (invalid / "preferences.ini").write_text("[General]\nvolume=200\nmuted=bad\nspeed=-1\ncheckUpdates=bad\n")
     launch(app, invalid, "mac-pref-corrupt", "PASS invalid preview values ignored")
+
+
+def check_updates(app, work, online):
+    folder = work / "updates"
+    folder.mkdir()
+    # Avoid a network request even when exercising the automatic toggle.
+    settings = folder / "preferences.ini"
+    settings.write_text(f"[General]\nlastUpdateCheck={int(time.time())}\nvolume=37\n")
+    for phase, value in (("write", "true"), ("read", "false")):
+        launch(app, folder, "mac-updates-" + phase, "PASS toggle and dismiss update settings")
+        contents = settings.read_text()
+        require(f"checkUpdates={value}" in contents and "volume=37" in contents, "isolated update preference")
+    if online:
+        launch(app, folder, "mac-updates-online", "PASS manual HTTPS check with automatic checks off")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, default=ROOT / "build-macos/FrameDeck.app")
     parser.add_argument("--output", type=Path, default=ROOT / "out/workflow")
+    parser.add_argument("--online", action="store_true", help="also check the GitHub release endpoint over HTTPS")
     parser.add_argument("--preview-4k", type=Path,
                         help="optional 12 s synthetic HEVC MP4 from test-macos.py")
     args = parser.parse_args()
@@ -173,6 +189,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=args.output.resolve(), prefix="edit-"))
     print(work, flush=True)
+    check_updates(app, work, args.online)
     check_preferences(app, work)
     library = work / "素材 库"
     first = library / "01 中文/同名.mp4"

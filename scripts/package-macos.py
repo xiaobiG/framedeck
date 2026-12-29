@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess as sp
 
+from mac_distribution import SPARKLE, UPDATE_SETTINGS, prepare_sparkle, public_key
+
 ROOT = Path(__file__).resolve().parents[1]
 QT = ROOT / ".deps/macos/Qt"
 PREFIX = ROOT / ".deps/macos/prefix/lib"
@@ -55,8 +57,9 @@ def resolve_library(name, source, rpaths):
     raise SystemExit(f"Unknown dependency {name} in {source.name}")
 
 
-def signed(file):
-    sp.run(["codesign", "--force", "--sign", "-", "--timestamp=none", file], check=True)
+def signed(file, identity):
+    options = ["--options", "runtime", "--timestamp"] if identity else ["--timestamp=none"]
+    sp.run(["codesign", "--force", "--sign", identity or "-", *options, file], check=True)
 
 
 def arm(source, dest):
@@ -113,12 +116,29 @@ def qml(contents, add):
             path = contents / "PlugIns/quick" / lib
             add(src / lib, path)
             (dst / lib).symlink_to(os.path.relpath(path, dst))
-    for rel in ("platforms/libqcocoa.dylib", "imageformats/libqjpeg.dylib",
+    for rel in ("platforms/libqcocoa.dylib", "tls/libqsecuretransportbackend.dylib", "imageformats/libqjpeg.dylib",
                 "imageformats/libqsvg.dylib", "iconengines/libqsvgicon.dylib"):
         add(QT / "plugins" / rel, contents / "PlugIns" / rel)
 
 
-def package(bundle, smoke):
+def sparkle(framework, add):
+    prepare_sparkle()
+    source = SPARKLE / framework.name
+    executables = ["Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater"]
+    for name in ("Installer", "Downloader"):
+        executables.append(f"XPCServices/{name}.xpc/Contents/MacOS/{name}")
+    images = [Path("Versions/B") / file for file in executables]
+
+    def skip(directory, names):
+        return [n for n in names if n in {"Headers", "PrivateHeaders", "Modules", "_CodeSignature"}
+                or (Path(directory) / n).relative_to(source) in images]
+
+    shutil.copytree(source, framework, symlinks=True, ignore=skip)
+    for file in images:
+        add(source / file, framework / file)
+
+
+def package(bundle, smoke, identity):
     require(not bundle.exists() and not bundle.is_symlink(), "Destination already exists")
     cache = (ROOT / "build-macos/CMakeCache.txt").read_text().splitlines()
     require("CMAKE_BUILD_TYPE:STRING=Release" in cache, "Rebuild using the Release configuration")
@@ -133,7 +153,7 @@ def package(bundle, smoke):
     shutil.copyfile(SOURCE / "Info.plist", contents / "Info.plist")
     for name in ("FrameDeck.icns", "暮光航线.mp4"):
         shutil.copyfile(SOURCE / "Resources" / name, resources / name)
-    for notice in ("LICENSE", "docs/dependencies.md", "docs/macos.md", "docs/configuration.md"):
+    for notice in ("LICENSE", "docs/dependencies.md", "docs/macos.md", "docs/macos-release.md", "docs/configuration.md"):
         shutil.copyfile(ROOT / notice, resources / Path(notice).name)
     (resources / "qt.conf").write_text("[Paths]\nPlugins = PlugIns\nQmlImports = Resources/qml\n")
     mapping = {}
@@ -149,7 +169,13 @@ def package(bundle, smoke):
         arm(source, target)
 
     def dependency(name, source, rpaths):
-        if name.startswith("@rpath/Qt") and ".framework/" in name:
+        if name == "@rpath/Sparkle.framework/Versions/B/Sparkle":
+            fw = frameworks / "Sparkle.framework"
+            if fw not in bundles:
+                bundles.add(fw)
+                sparkle(fw, add)
+            target = fw / "Versions/B/Sparkle"
+        elif name.startswith("@rpath/Qt") and ".framework/" in name:
             relative = Path(name[len("@rpath/"):])
             require(".." not in relative.parts, f"Unexpected framework path {name}")
             target = frameworks / relative
@@ -191,10 +217,14 @@ def package(bundle, smoke):
     notices(resources, mapping)
     for target in mapping:
         if ".framework/" not in str(target.relative_to(contents)) and target.name != "FrameDeck":
-            signed(target)
+            signed(target, identity)
     for fw in sorted(bundles):
-        signed(fw)
-    signed(bundle)
+        if fw.name == "Sparkle.framework":
+            shutil.copyfile(SPARKLE / "LICENSE", resources / "Licenses/Sparkle.txt")
+            for item in ("Autoupdate", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc", "Updater.app"):
+                signed(fw / "Versions/B" / item, identity)
+        signed(fw, identity)
+    signed(bundle, identity)
 
 
 def verify(bundle, smoke):
@@ -233,6 +263,18 @@ def verify(bundle, smoke):
         binary = contents / "MacOS" / tool
         require(binary in files and os.access(binary, os.X_OK), f"Missing executable {tool}")
     require((contents / "PlugIns/platforms/libqcocoa.dylib") in files, "Cocoa missing")
+    require((contents / "PlugIns/tls/libqsecuretransportbackend.dylib") in files, "TLS backend missing")
+    fw = contents / "Frameworks/Sparkle.framework"
+    has_updates = fw.is_dir()
+    require(("Sparkle.framework/" in output("otool", "-L", contents / "MacOS/FrameDeck")) == has_updates,
+            "Sparkle linkage mismatch")
+    if has_updates:
+        public_key(info.get("SUPublicEDKey", ""))
+        expected = dict(UPDATE_SETTINGS, SUPublicEDKey=info["SUPublicEDKey"])
+        require({k: v for k, v in info.items() if k.startswith("SU")} == expected and
+                (contents / "Resources/Licenses/Sparkle.txt").is_file(), "Invalid Sparkle settings")
+    else:
+        require(not any(k.startswith("SU") for k in info), "Unexpected updater configuration")
     for item in ("qt.conf", "FrameDeck.icns", "暮光航线.mp4", "LICENSE", "Licenses/ffmpeg.txt",
                  "qml/QtQuick/Controls/Basic/qmldir"):
         require((contents / "Resources" / item).stat().st_size > 0, f"Empty {item}")
@@ -248,6 +290,7 @@ def main():
     parser.add_argument("bundle", type=Path, help="new path ending in .app")
     parser.add_argument("--smoke", action="store_true", help="explicitly require the QtTest build")
     parser.add_argument("--verify", action="store_true", help="only check an existing bundle")
+    parser.add_argument("--identity", help="sign a new Release with a local Developer ID Application identity")
     parser.add_argument("--zip", action="store_true", help="also create a new, adjacent .zip")
     args = parser.parse_args()
     bundle = args.bundle.absolute()
@@ -256,8 +299,11 @@ def main():
     if args.zip:
         require(not args.verify and not args.smoke, "Only archive a new regular build")
         require(not archive.exists() and not archive.is_symlink(), "ZIP already exists")
+    if args.identity is not None:
+        require(not args.verify and not args.smoke and args.identity.startswith("Developer ID Application: "),
+                "Specify a Developer ID Application identity for a new regular build")
     if not args.verify:
-        package(bundle, args.smoke)
+        package(bundle, args.smoke, args.identity)
     verify(bundle.resolve(strict=True), args.smoke)
     if args.zip:
         sp.run(["/usr/bin/ditto", "-c", "-k", "--norsrc", "--keepParent", bundle, archive], check=True)

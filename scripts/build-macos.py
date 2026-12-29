@@ -6,6 +6,8 @@ import platform
 import plistlib
 import subprocess
 
+from mac_distribution import SPARKLE, UPDATE_SETTINGS, prepare_sparkle, public_key
+
 
 ROOT = Path(__file__).resolve().parents[1]
 D = ROOT / ".deps/macos"
@@ -77,10 +79,19 @@ def artwork(build, bundle):
     (build / "demo.mp4").replace(demo)
 
 
+def clean_revision():
+    if not (ROOT / ".git").exists():
+        return None
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+    return None if git("status", "--porcelain") else git("rev-parse", "--verify", "HEAD")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup", action="store_true", help="prepare the local macOS SDK first")
     parser.add_argument("--smoke", action="store_true", help="include the interactive test driver")
+    parser.add_argument("--sparkle-public-key", help="enable Sparkle with a base64 Ed25519 public key")
     args = parser.parse_args()
     environment()
     if args.setup:
@@ -92,7 +103,12 @@ def main():
         if not component.exists():
             raise SystemExit(f"Missing {component.name}. Run scripts/build-macos.py --setup first.")
     build = ROOT / "build-macos"
+    revision = clean_revision()
+    key = public_key(args.sparkle_public_key) if args.sparkle_public_key is not None else None
+    if key:
+        prepare_sparkle()
     subprocess.run(["cmake", "-S", ROOT, "-B", build, *cmake_flags(),
+                    f"-DFRAMEDECK_SPARKLE_SDK:PATH={SPARKLE if key else ''}",
                     "-DRust_CARGO_TARGET=aarch64-apple-darwin",
                     f"-DFETCHCONTENT_SOURCE_DIR_CXXQT={SRC}/cxx-qt-cmake",
                     f"-DFETCHCONTENT_SOURCE_DIR_CORROSION={SRC}/corrosion",
@@ -103,6 +119,15 @@ def main():
     info = bundle / "Contents/Info.plist"
     metadata = plistlib.loads(info.read_bytes())
     metadata["CFBundleIconFile"] = "FrameDeck.icns"
+    metadata.pop("FrameDeckSourceRevision", None)
+    if revision and clean_revision() == revision:
+        metadata["FrameDeckSourceRevision"] = revision
+    # Toggling build variants reuses one build directory.
+    for field in list(metadata):
+        if field.startswith("SU"):
+            del metadata[field]
+    if key:
+        metadata.update(SUPublicEDKey=key, **UPDATE_SETTINGS)
     metadata["NSHumanReadableCopyright"] = "© FrameDeck Contributors · GPL-3.0-or-later"
     metadata["CFBundleDocumentTypes"] = [{
         "CFBundleTypeName": "Video", "CFBundleTypeRole": "Viewer",

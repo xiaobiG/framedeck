@@ -13,6 +13,7 @@
 #include <QQuickWindow>
 #ifdef Q_OS_MACOS
 #include "mac.h"
+#include "updates.h"
 #include "waveform.h"
 #include <QStandardPaths>
 #include <QSurfaceFormat>
@@ -116,10 +117,12 @@ int main(int argc, char *argv[]) {
     Library library;
 #ifdef Q_OS_MACOS
     Waveform audioEnvelope;
+    MacUpdates updates(persistent ? storage.filePath("preferences.ini") : QString());
 #endif
     QQmlApplicationEngine engine;
 #ifdef Q_OS_MACOS
     engine.rootContext()->setContextProperty("audioEnvelope", &audioEnvelope);
+    engine.rootContext()->setContextProperty("macUpdates", &updates);
     installPreviews(engine);
     engine.rootContext()->setContextProperty("demoClip",
         QDir::cleanPath(package.absoluteFilePath("../Resources/暮光航线.mp4")));
@@ -146,6 +149,7 @@ int main(int argc, char *argv[]) {
     if (!player) return 2;
 #ifdef Q_OS_MACOS
     app.attach(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+    updates.attach(engine.rootObjects().first());
 #endif
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &engine, [&engine] {
         QMetaObject::invokeMethod(engine.rootObjects().first(), "checkpoint");

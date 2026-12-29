@@ -1,6 +1,17 @@
 # 依赖与对应源码
 
-macOS 的依赖与复测条件见[本机构建](macos.md)和[版本清单](../scripts/macos_sdk.py)。0.7.0 的[本地封装脚本](../scripts/package-macos.py)收集 Qt 6.8.3 Basic、Cocoa、图片插件、MpvQt、libmpv、FFmpeg 及它们引用的非系统库。Apple 的 AVFoundation、CoreMedia、VideoToolbox 等由系统提供。波形通过已有媒体工具解码，无需额外音频库。应用包内的 `Contents/Resources/runtime.txt` 仅列出本次实际装入的程序和动态库。Licenses 目录保留了 MpvQt、mpv、libplacebo、libass、FriBidi 和媒体工具的许可资料。公开分发前仍需核对全部传递依赖、对应源码和声明。下文为 Windows 记录。
+macOS 的依赖与复测条件见[本机构建](macos.md)和[版本清单](../scripts/macos_sdk.py)。0.8.0 的[本地封装脚本](../scripts/package-macos.py)收集 Qt 6.8.3 Basic、Cocoa、图片插件、Qt Network 与 Secure Transport 插件、MpvQt、libmpv、FFmpeg 及它们引用的非系统库。Apple 的 AVFoundation、CoreMedia、VideoToolbox 等由系统提供。波形通过已有媒体工具解码，无需额外音频库。应用包内的 `Contents/Resources/runtime.txt` 仅列出本次实际装入的程序和动态库。Licenses 目录保留了 MpvQt、mpv、libplacebo、libass、FriBidi 和媒体工具的许可资料。公开分发前仍需核对全部传递依赖、对应源码和声明。
+
+## Mac 发行工具
+
+| 组件 | 版本与来源 | 使用范围与许可 |
+| --- | --- | --- |
+| 磁盘映像 | [dmgbuild 2.0.0](https://pypi.org/project/dmgbuild/2.0.0/)、[ds_store 1.3.4](https://pypi.org/project/ds-store/1.3.4/)、[mac_alias 2.2.4](https://pypi.org/project/mac-alias/2.2.4/) | MIT。仅参与构建和复核，不进入应用。使用 Python 3.11 及以上和 macOS 14 及以上 |
+| 可选更新 | [Sparkle 2.11.1 二进制包](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1) · [对应源码](https://github.com/sparkle-project/Sparkle/tree/2.11.1) | MIT 及随附第三方声明。仅在指定公钥时装入 Sparkle.framework 与辅助程序，同时复制上游 LICENSE 至 `Licenses/Sparkle.txt`。签名工具仅用于维护机 |
+
+[发行工具清单](../scripts/mac_distribution.py)固定每个归档的 SHA-256。首次使用下载到项目内的 `.deps/macos`，不向全局 Python 安装包。普通封装无需 Sparkle。签名、公证和 GitHub CLI 的操作见[发行说明](macos-release.md)。
+
+## Windows 来源
 
 FrameDeck 原创代码采用 [GPL-3.0-or-later](../LICENSE)。已发布版本的应用源码和构建脚本见[发布页](https://github.com/xiaobiG/framedeck/releases)的对应标签。自行构建时应保留所用提交及依赖清单。
 

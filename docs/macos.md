@@ -1,12 +1,12 @@
 # macOS 开发、封装与验收
 
-[返回首页](../README.md) · [播放及保存偏好](configuration.md) · [依赖来源](dependencies.md) · [独立封装](#独立封装)
+[返回首页](../README.md) · [播放及保存偏好](configuration.md) · [依赖来源](dependencies.md) · [独立封装](#独立封装) · [DMG 与发布流程](macos-release.md)
 
-面向 Apple Silicon 的 0.7.0。Qt Quick 和 MpvQt 负责交互与播放，CXX-Qt 连接 Rust 媒体核心。开发应用依赖本机 SDK 和 Homebrew。需要在「应用程序」中使用时，先封装独立包。macOS 本地包未做 Developer ID 签名或公证。
+面向 Apple Silicon 的 0.8.0。Qt Quick 和 MpvQt 负责交互与播放，CXX-Qt 连接 Rust 媒体核心。开发应用依赖本机 SDK 和 Homebrew。需要在「应用程序」中使用时，先封装独立包。macOS 本地包未做 Developer ID 签名或公证。
 
 ## 从仓库根目录构建
 
-使用原生 arm64 终端，准备 Xcode、iconutil、Git、Python 3.9 以上、CMake 3.24 以上、Ninja、Meson、pkg-config、7zz、curl、tar、FFmpeg 和 ffprobe。编译 libmpv 要能通过 pkg-config 找到 FFmpeg 开发库、FreeType、HarfBuzz。建议使用 Homebrew 默认 arm64 前缀 `/opt/homebrew` 提供系统外的 FFmpeg 及其动态依赖。早期开发与验证使用 FFmpeg 9.0.2，0.7.0 安装包复核使用 9.1。实际版本可运行包内的 `Contents/MacOS/Tools/ffmpeg -version` 查看。样片生成需要 testsrc2、drawbox、anoisesrc、aeval、libx264、10 位 libx265、FLAC 和 AAC。首次准备需要网络。请先确认下列命令都成功。
+使用原生 arm64 终端，准备 Xcode、iconutil、Git、Python 3.9 以上、CMake 3.24 以上、Ninja、Meson、pkg-config、7zz、curl、tar、FFmpeg 和 ffprobe。编译 libmpv 要能通过 pkg-config 找到 FFmpeg 开发库、FreeType、HarfBuzz。建议使用 Homebrew 默认 arm64 前缀 `/opt/homebrew` 提供系统外的 FFmpeg 及其动态依赖。早期开发与验证使用 FFmpeg 9.0.2，0.7.0 和 0.8.0 本机安装包复核使用 9.1。实际版本可运行包内的 `Contents/MacOS/Tools/ffmpeg -version` 查看。样片生成需要 testsrc2、drawbox、anoisesrc、aeval、libx264、10 位 libx265、FLAC 和 AAC。首次准备需要网络。请先确认下列命令都成功。
 
 ```sh
 test "$(uname -m)" = arm64
@@ -25,6 +25,12 @@ python3 -B scripts/package-macos.py out/macOS/FrameDeck.app --zip
 open out/macOS/FrameDeck.app
 ```
 
+需要拖放安装包时，在 macOS 14 以上用 Python 3.11 以上执行以下命令。详见[制作与验证 DMG](macos-release.md)。
+
+```sh
+python3 -B scripts/dmg-macos.py out/macOS/FrameDeck.app --output out/macOS
+```
+
 可整体复制 `out/macOS/FrameDeck.app` 到「应用程序」。已有同名应用时先退出并备份。再次封装请使用新路径。仅改动项目源码时省略 `--setup`。以下是包含前台交互的开发验证流程。
 
 ```sh
@@ -41,6 +47,14 @@ open build-macos/FrameDeck.app
 3. 测试版需要 `--smoke`。在已登录、有音频设备的桌面运行[专项脚本](../scripts/test-macos.py)，保持窗口在前台。测试会播放低音量正弦音，进入全屏并返回 10 次。各轮使用新的目录，默认在 `out/playback/` 下保存合成视频、隔离数据、窗口截图与日志。按 `--output` 指定其他测试根目录。
 4. 最后一条构建命令关闭测试入口。构建脚本只使用本机临时签名并校验应用包，不使用开发者证书。普通版也能运行 `--decode-only`，无须前台窗口。传入 `--app <路径>/FrameDeck.app` 可直接检查交付副本。样片默认由 PATH 中的 ffmpeg 生成，可用 `--ffmpeg` 指定其他生成器。结果由目标应用中的工具复核。
 5. 普通版设置和进度默认在 `~/Library/Application Support/FrameDeck/`，截图和片段默认保存到 `~/Movies/FrameDeck/`。可用绝对路径 `FRAMEDECK_DATA_DIR` 指定独立数据目录。仅在本机使用。
+
+## 软件更新
+
+- 普通 Mac 包使用 Qt Network 和系统 TLS 后端访问 GitHub 的最新正式版接口。只有用户手动检查或打开自动检查才会请求。设置保存规则和故障提示见[配置手册](configuration.md#mac-软件更新)。
+- 自动检查每 15 分钟判断一次是否已过 24 小时，启动后首次判断延迟 15 秒。有文件任务时推迟。单次请求最长 15 秒，接收上限 512 KiB，禁用 Cookie 和重定向。仅在规范版本号高于本机且精确匹配本项目已上传的 arm64 DMG 时提示。点击发布页只打开预设仓库下的网页。
+- [窗口专项](../scripts/test-macos-workflow.py)默认离线检验开关、重启、损坏配置、临时实例和发布数据解析。加 `--online` 可单独纳入一次真实手动检查，连接失败或请求受限会使该测试失败。没有正式版时，GitHub 的 404 是预期结果。
+- 0.8.0 在同一台 M5 上先用独立测试包验证了开关与真实手动检查，返回暂无正式版。重测时也遇到匿名接口限额。关闭 mpv 额外的同目录封面扫描后，原路径的 4K 10 位 HEVC 样片恢复启动，最后一轮 4.5 秒观察期内渲染和解码均无新增掉帧。这是短时样片记录。
+- 可选 Sparkle 构建的发布分支、验签与复测边界见[发行流程](macos-release.md)。普通包和测试包均不能单凭本地临时签名公开分发。
 
 ## 浏览与剪辑
 
@@ -165,6 +179,6 @@ python3 -B scripts/test-macos.py --decode-only --app "out/移动 校验/FrameDec
 
 [封装脚本](../scripts/package-macos.py)扫描 app/ 的 QML 导入，收集 Qt Basic 与必需插件，递归处理主程序、监督程序、FFmpeg、ffprobe、各插件与框架的 Mach-O 加载命令。保留 arm64，非系统依赖改用相对加载路径，移除开发路径并从内到外做本地临时签名。`--verify` 核查依赖清单、最低系统版本、符号链接、测试入口和严格签名。测试版需要显式加 `--smoke`，不可用该脚本将它打成普通 ZIP。独立包只需整体复制 .app，不要单独移动 Contents 下的文件。
 
-Qt 框架从项目内的 Qt SDK 收集。其他动态库使用 `@rpath` 时，脚本按引用方的 `LC_RPATH` 顺序查找，按原库位置展开 `@loader_path`。只接受实际位于 `.deps/macos/prefix/lib` 或 `/opt/homebrew` 下的文件。例如 FreeType 间接使用的 Brotli 会随应用一起复制。遇到 `Unknown dependency` 时，可用 `otool -L` 和 `otool -l` 核对报错库的依赖与搜索路径，再重新封装。
+Qt 框架从项目内的 Qt SDK 收集。Sparkle 仅在构建时指定公钥才收集，按固定框架布局签署嵌套工具及服务。其他动态库使用 `@rpath` 时，脚本按引用方的 `LC_RPATH` 顺序查找，按原库位置展开 `@loader_path`。只接受实际位于 `.deps/macos/prefix/lib` 或 `/opt/homebrew` 下的文件。例如 FreeType 间接使用的 Brotli 会随应用一起复制。遇到 `Unknown dependency` 时，可用 `otool -L` 和 `otool -l` 核对报错库的依赖与搜索路径，再重新封装。
 
 本次最低版本由开发机和库共同决定，为 macOS 27.2。换 Mac 还要核对操作系统和架构。0.7.0 的窗口脚本使用独立测试包。普通包另做解压、解码、启动和[原生目录选择与导出验证](#正式版偏好复核)。没有用第二台干净设备验证。公开发布前需另做全部依赖许可与对应源码核查、Developer ID 签名、公证和跨机验证。

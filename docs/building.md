@@ -59,6 +59,10 @@ python ./scripts/check-release.py $zip
 - `test-portable.ps1` 使用临时目录检查真实窗口、加载的 DLL、目录迁移、只读、双开、缺件、快剪与精剪。需要具备图形能力的交互桌面。运行期间让测试窗口保持前台，锁屏或焦点被抢占时按环境阻塞处理，恢复后重测。
 - 需要 Windows Sandbox 时，给打包命令加 `-Sandbox`。生成的 .wsb 含当前机器路径，只能留在本地。全新系统断网、不同显卡和系统剪贴板等场景另见[人工点检](qa-cases.md)。
 
+## macOS 发布
+
+Mac 版通过[本地发布脚本](macos-release.md)核验 DMG 和更新清单。标签采用 `macos-vX.Y.Z`，与下方的 Windows 工作流分开。默认只进行本地检查，维护者可明确选择签名和创建草稿。
+
 ## GitHub Actions
 
 [Windows 工作流](../.github/workflows/windows.yml) 在合入 main、向 main 发起 PR、手动触发或推送 v 开头的标签时执行。在 Windows 托管环境从仓库源码生成 ZIP，执行项目检查、格式检查、Clippy、常规核心测试和压缩包核验。运行环境不保证具备交互桌面或硬件编码器，窗口、播放器备用解码和专用硬件回归需另外执行。

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(FrameDeck VERSION 0.7.0 LANGUAGES CXX)
+project(FrameDeck VERSION 0.8.0 LANGUAGES CXX)
 # Some MSVC/CMake combinations read UTF-8 /showIncludes as GBK. With an
 # incorrect prefix Ninja silently reuses stale objects after header changes.
 if(MSVC AND CMAKE_CL_SHOWINCLUDES_PREFIX MATCHES "^娉ㄦ剰:")
@@ -27,9 +27,17 @@ cxx_qt_import_crate(
 qt_add_executable(FrameDeck WIN32 app/main.cpp app/decode.cpp app/frame.cpp app/player.cpp app/player.h)
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(FrameDeck PRIVATE app/mac.cpp app/mac.h app/previews.mm app/waveform.cpp app/waveform.h)
-    set_source_files_properties(app/previews.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(FrameDeck PRIVATE "-framework AVFoundation" "-framework CoreMedia"
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
+    target_sources(FrameDeck PRIVATE app/mac.cpp app/mac.h app/previews.mm app/waveform.cpp app/waveform.h
+        app/updates.mm app/updates.h)
+    set_target_properties(FrameDeck PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    set_source_files_properties(app/previews.mm app/updates.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(FRAMEDECK_SPARKLE_SDK "" CACHE PATH "Path to the pinned Sparkle SDK for signed updates")
+    if(FRAMEDECK_SPARKLE_SDK)
+        target_link_libraries(FrameDeck PRIVATE "${FRAMEDECK_SPARKLE_SDK}/Sparkle.framework")
+        target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_SPARKLE)
+    endif()
+    target_link_libraries(FrameDeck PRIVATE Qt6::Network "-framework AVFoundation" "-framework CoreMedia"
         "-framework CoreGraphics" "-framework Foundation")
     add_executable(FrameDeckWatch app/watch.cpp)
     target_link_libraries(FrameDeckWatch PRIVATE Qt6::Core)
@@ -65,7 +73,7 @@ endif()
 # script scans only app/ when collecting the shared Qt runtime.
 set_property(TARGET FrameDeck PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN ON)
 qt_add_resources(FrameDeck "ui" PREFIX "/" BASE "app" FILES
-    app/Filmstrip.qml app/Welcome.qml
+    app/Filmstrip.qml app/Welcome.qml app/Updates.qml
     app/Main.qml app/ControlZones.qml app/Preferences.qml app/PlaybackControls.qml app/DeckButton.qml app/Glyph.qml app/Playlist.qml app/Session.qml app/Tasks.qml)
 target_link_libraries(FrameDeck PRIVATE
     Qt6::Quick Qt6::QuickControls2 MpvQt::MpvQt framedeck_bridge)

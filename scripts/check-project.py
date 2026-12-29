@@ -46,7 +46,7 @@ def check_sources(paths):
                   "5e7b0b3c84ecaa582899d5b1ce9a0a14b9f70fdfdead0d3b190fcbc2b141eaed",
                   "Review the demo capture and PNG metadata before replacing it")
             continue
-        check(path == "app/previews.mm" or p.suffix.lower() in {".cpp", ".h", ".in", ".rs", ".ps1", ".qml", ".py", ".toml",
+        check(p.suffix.lower() in {".cpp", ".mm", ".h", ".in", ".rs", ".ps1", ".qml", ".py", ".toml",
                                    ".txt", ".md", ".yml", ".lock", ""}, "Review unexpected file type")
         content = read(path)
         check("\0" not in content and not private.search(content), f"Review possible private data in {path}")

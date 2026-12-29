@@ -24,6 +24,11 @@ Player::Player() {
     setProperty("osd-level", 0);
     setProperty("sub-auto", "no");
     setProperty("audio-file-auto", "no");
+#ifdef Q_OS_MACOS
+    // Opening one file does not grant access to its siblings. Even with
+    // subtitles and external audio off, mpv otherwise searches for cover art.
+    setProperty("autoload-files", "no");
+#endif
     setProperty("ytdl", "no");
     setProperty("save-position-on-quit", "no");
     setProperty("cache-on-disk", "no");

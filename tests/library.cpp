@@ -13,6 +13,7 @@
 #include <QTextStream>
 #include <cmath>
 #ifdef Q_OS_MACOS
+#include "../app/updates.h"
 #include "../app/waveform.h"
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -101,6 +102,47 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
 #ifdef Q_OS_MACOS
     auto *envelope = qobject_cast<Waveform *>(qmlContext(w)->contextProperty("audioEnvelope").value<QObject *>());
     if (!envelope) return 190;
+    auto *updates = qobject_cast<MacUpdates *>(qmlContext(w)->contextProperty("macUpdates").value<QObject *>());
+    if (!updates) return 191;
+    if (phase.startsWith("mac-updates-")) {
+        const QByteArray release = R"({"draft":false,"prerelease":false,"tag_name":"macos-v1.10.2","assets":[)"
+            R"({"name":"FrameDeck-1.10.2-macOS-arm64.dmg","size":5,"state":"uploaded","browser_download_url":)"
+            R"("https://github.com/xiaobiG/framedeck/releases/download/macos-v1.10.2/FrameDeck-1.10.2-macOS-arm64.dmg"}]})";
+        if (!check(MacUpdates::releaseVersion(release)=="1.10.2" && MacUpdates::releaseVersion("{}").isEmpty(),
+                   "recognize only properly formed Mac releases")) return 192;
+        for (const auto &[from,to] : QList<QPair<QByteArray,QByteArray>>{
+             {"draft\":false","draft\":true"}, {"prerelease\":false","prerelease\":true"},
+             {"macos-v","v"}, {"https://github.com/","https://other.invalid/"}, {"uploaded","open"},
+             {"arm64","x64"}, {"1.10.2","1.10.2-rc1"}, {"size\":5","size\":0"}}) {
+            if (!check(MacUpdates::releaseVersion(QByteArray(release).replace(from,to)).isEmpty(),
+                       "reject invalid release: " + QString::fromUtf8(to))) return 193;
+        }
+        if (!check(!MacUpdates::checkDue(1,86400) && MacUpdates::checkDue(1,86401) &&
+                   MacUpdates::checkDue(0,500) && MacUpdates::checkDue(234,100), "daily schedule and clock rollback"))
+            return 194;
+        if (!click("settingsButton") || !wait([&]{return findVisible(w->contentItem(),"openUpdates");},
+                "preferences show updates")) return 195;
+        QTest::qWait(160);
+        if (!click("openUpdates") || !wait([&]{return findVisible(w->contentItem(),"autoUpdates");},
+                "open update settings")) return 196;
+        QTest::qWait(180);
+        if (phase == "mac-updates-online") {
+            if (!click("checkForUpdates") || !QTest::qWaitFor([&]{return !updates->checking();},20000)) return 197;
+            log << updates->status() << Qt::endl;
+            QTest::qWait(160);
+            capture("online");
+            return check(!updates->status().isEmpty() && !updates->status().startsWith("无法") &&
+                         !updates->status().contains("上限") && !updates->automatic(),
+                         "manual HTTPS check with automatic checks off") ? 0 : 198;
+        }
+        const bool enabling = phase == "mac-updates-write";
+        if (!check(!updates->signedUpdates() && !updates->downloads() && updates->automatic()!=enabling,
+                   "restored update policy") || !click("autoUpdates")) return 199;
+        QTest::qWait(800);
+        capture(phase);
+        return check(!updates->checking() && updates->automatic()==enabling && click("closeUpdates") &&
+                     !prop("blocked").toBool(), "toggle and dismiss update settings") ? 0 : 200;
+    }
     auto previewIs = [&](int level, bool mute, double speed) {
         return p->soundLevel()==level && p->muted()==mute && p->playbackSpeed()==speed &&
                p->getProperty("volume").toInt()==level && p->getProperty("mute").toBool()==mute &&
@@ -109,7 +151,8 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     if (phase.startsWith("mac-pref-")) {
         const auto defaultFolder = dir.filePath("Clips");
         if (phase == "mac-pref-corrupt")
-            return wait([&]{return previewIs(100,false,1);}, "invalid preview values ignored") ? 0 : 121;
+            return wait([&]{return previewIs(100,false,1) && !updates->automatic();},
+                        "invalid preview values ignored and updates remain off") ? 0 : 121;
         if (phase == "mac-pref-zero")
             return wait([&]{return previewIs(0,false,1) && prop("folder")==defaultFolder;},
                         "zero volume and default destination restored") ? 0 : 122;
@@ -222,6 +265,8 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         return check(p->markB()==p->duration(), "exclusive end of file") ? 0 : 169;
     }
     if (phase == "mac-demo" || phase == "mac-preview") {
+        if (!check(p->getProperty("autoload-files").isValid() && !p->getProperty("autoload-files").toBool(),
+                   "no automatic sibling scan")) return 189;
         const bool demo = phase == "mac-demo";
         if (demo) {
             QTest::qWait(250);
@@ -328,7 +373,8 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     }
     if (phase == "mac-locked") {
         p->setVolume(83);
-        return check(w->title().contains("临时模式") && !prop("media").toBool(),
+        updates->setAutomatic(true);
+        return check(w->title().contains("临时模式") && !prop("media").toBool() && !updates->automatic(),
                      "second instance uses temporary storage") ? 0 : 220;
     }
     if (phase == "mac-recover") {

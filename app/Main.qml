@@ -55,7 +55,7 @@ ApplicationWindow {
     property bool rendererReady: false
     readonly property bool full: visibility === Window.FullScreen
     readonly property var prefs: prefsMenu.options
-    readonly property bool blocked: prefsMenu.visible || tracks.visible || frameFolder.visible || playback.choosing || picker.visible || target.visible || sourceDialog.visible || closeDialog.visible || stopping
+    readonly property bool blocked: prefsMenu.visible || updates.visible || tracks.visible || frameFolder.visible || playback.choosing || picker.visible || target.visible || sourceDialog.visible || closeDialog.visible || stopping
     readonly property bool media: player.source.length > 0
     readonly property bool canClip: media && !player.busy && !bar.pressed && !bar.editing && !zones.dragging && player.duration > 0
     readonly property bool selectedRange: player.markA >= 0 && player.markB > player.markA
@@ -411,12 +411,25 @@ ApplicationWindow {
     }
     Preferences {
         id: prefsMenu
+        onOpenUpdates: { prefsMenu.close(); updates.open() }
         destination: root.folder
         onPickFolder: { prefsMenu.close(); target.pick() }
         onResetFolder: root.setOutput(defaultClips)
         onOpenData: if (!player.showFolder(dataDirectory)) root.notify("无法打开数据目录")
         x: root.width - width - 18
         y: Math.max(4, Math.min(header.height + 6, root.height - height - 6))
+    }
+    Updates {
+        id: updates
+        service: root.mac ? macUpdates : null
+        busy: root.hasWork
+        anchors.centerIn: parent
+    }
+    Connections {
+        target: updates.service
+        function onFound(version) {
+            if (!updates.visible) root.notify("FrameDeck " + version + " 可用，请在「软件更新」中查看")
+        }
     }
     Shortcut { sequence: "S"; autoRepeat: false; enabled: !root.blocked; onActivated: root.screenshot() }
     FileDialog {
@@ -502,6 +515,10 @@ ApplicationWindow {
                 MenuSeparator {}
                 Action { text: "保存并复制截图"; enabled: root.canClip && !root.blocked; onTriggered: root.screenshot() }
                 Action { text: "文件任务"; enabled: !root.blocked; onTriggered: root.taskOpen = !root.taskOpen }
+            }
+            Menu {
+                title: "帮助"
+                Action { text: "检查更新…"; enabled: !root.blocked; onTriggered: { updates.open(); updates.check() } }
             }
         }
     }

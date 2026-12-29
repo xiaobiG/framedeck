@@ -1,6 +1,7 @@
 // Build-time artwork. Generate the Dock icon from the original FrameDeck
-// mark, and a small silent clip specifically for practising in the editor.
+// mark, and a practice clip with a matching installer background.
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QImage>
 #include <QPainter>
@@ -181,7 +182,52 @@ QImage evening(double t) {
 }
 }
 
+// Finder draws the two draggable icons and their localized filenames.
+static bool installer(const QString &folder, const QString &version) {
+    const auto background = evening(.42);
+    for (int scale : {1, 2}) {
+        QImage image(660*scale, 420*scale, QImage::Format_RGB32);
+        QPainter p(&image);
+        p.scale(scale,scale);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        p.drawImage(QRect(0,64,660,371), background);
+        QLinearGradient sky(0,0,0,352);
+        sky.setColorAt(0, QColor("#f4f5fb"));
+        sky.setColorAt(.47, QColor("#fff5ed"));
+        sky.setColorAt(.7, QColor(255,233,215,238));
+        sky.setColorAt(.9, QColor(255,213,181,40));
+        sky.setColorAt(1, QColor(255,211,178,0));
+        p.fillRect(image.rect(),sky);
+        QLinearGradient bottom(0,336,0,420);
+        bottom.setColorAt(0,QColor(19,17,42,0));
+        bottom.setColorAt(1,QColor(19,17,42,227));
+        p.fillRect(0,336,660,84,bottom);
+        auto text = [&](QRect rect, int size, QFont::Weight weight, QColor color, const QString &value) {
+            QFont font(QStringLiteral("PingFang SC"));
+            font.setPixelSize(size);
+            font.setWeight(weight);
+            p.setFont(font);
+            p.setPen(color);
+            p.drawText(rect, Qt::AlignCenter, value);
+        };
+        text({0,25,660,44},32,QFont::Bold,QColor("#232335"),"FrameDeck");
+        text({0,72,660,26},15,QFont::Medium,QColor("#4d4557"),"将左侧应用拖到右侧「应用程序」文件夹");
+        p.setPen(QPen(QColor("#e45e42"),4.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.drawLine(294,184,366,184);
+        p.drawPolyline(QPolygonF{{351,169},{366,184},{351,199}});
+        text({0,378,660,25},13,QFont::DemiBold,Qt::white,version + "    /    Apple Silicon");
+        p.end();
+        const auto name = QStringLiteral("install%1.png").arg(scale == 1 ? "" : "@2x");
+        if (!image.save(QDir(folder).filePath(name))) return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
+    if (argc==4 && QString::fromUtf8(argv[1])=="--dmg") {
+        QGuiApplication app(argc,argv);
+        return installer(app.arguments()[2],app.arguments()[3]) ? 0 : 5;
+    }
     QCoreApplication app(argc,argv);
     if (argc != 2) return 2;
     const QDir icons(app.arguments().at(1));

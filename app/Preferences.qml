@@ -12,6 +12,7 @@ Popup {
     padding: 14
     property alias options: prefs
     signal openData()
+    signal openUpdates()
     signal pickFolder()
     signal resetFolder()
     required property string destination
@@ -61,6 +62,11 @@ Popup {
         spacing: 5
         RowLayout {
             Text { text: "播放与导出"; color: "white"; font { pixelSize: 17; weight: Font.DemiBold } Layout.fillWidth: true }
+            DeckButton {
+                objectName: "openUpdates"
+                text: "软件更新"; visible: Qt.platform.os === "osx"; quiet: true
+                onClicked: menu.openUpdates()
+            }
             DeckButton {
                 text: persistentData ? "数据目录" : "临时模式"
                 quiet: true

@@ -6,7 +6,7 @@
 
 ## 执行组
 
-macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆盖 U106 至 U115，U116 在普通包上单独验证。独立封装按 Z24 复核。
+macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆盖 U106 至 U115，U116 在普通包上单独验证。独立封装按 Z24 复核。0.8.0 新增 U117、Z25 和 Z26，分别检查更新偏好、DMG 与发布保护。
 
 下表为 Windows 流程。在 PowerShell 7 中完成构建环境准备，执行 `. ./scripts/env.ps1`。运行桌面回归前先执行 `./scripts/build.ps1 -Smoke`、`./scripts/stage.ps1 -Name FrameDeck-Test`。正式 ZIP 另用 `./scripts/portable.ps1` 重新构建，排除测试驱动。
 
@@ -190,6 +190,7 @@ macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆�
 | U114 | Mac 预览偏好 | [tests/library.cpp](../tests/library.cpp) · [独立进程](../scripts/test-macos-workflow.py) | `PASS first clip uses persisted preview`、`PASS zero volume and default destination restored`、`PASS invalid preview values ignored`、`PASS temporary instance cannot overwrite saved preferences` |
 | U115 | Mac 默认目录 | [tests/library.cpp](../tests/library.cpp) · [副本核对](../scripts/test-macos-workflow.py) | `PASS cancel keeps default directory`、`PASS accept new default directory`、`PASS restored folder contains original demo bytes`、`PASS restore platform default` |
 | U116 | Mac 普通包交互 | [原生面板复测步骤和结果](macos.md#正式版偏好复核) | 在安装版独立操作，核对重启后的音量、静音、倍速、实际写入的三份文件及原声。此项需在桌面复测，不随 Qt 测试脚本执行。 |
+| U117 | Mac 更新 | [tests/library.cpp](../tests/library.cpp) · [独立进程](../scripts/test-macos-workflow.py) | `PASS restored update policy`、`PASS isolated update preference`、`PASS daily schedule and clock rollback`。可选联网阶段应出现 `PASS manual HTTPS check with automatic checks off` |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |
@@ -215,3 +216,5 @@ macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆�
 | Z22 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Long GOP exports only the requested interval` |
 | Z23 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Two tracks to MP4 h264 aac` |
 | Z24 | Mac 本地普通包 | [封装](../scripts/package-macos.py) · [独立验证](../scripts/test-macos.py) | 按[本机说明](macos.md#独立封装)解压并执行 `--verify` 和 `--decode-only`，核对 `all links inside the bundle or macOS, signature valid` 及两组 `FFV1 frames 78..101, no overwrite` |
+| Z25 | Mac 拖放安装包 | [制作和核验](../scripts/dmg-macos.py) · [发布预检](../scripts/release-macos.py) | `PASS mounted DMG`、`Local review only`。确认本地普通包只有说明，没有更新清单 |
+| Z26 | Mac 发行保护 | [离线单测](../scripts/test-macos-release.py) · [发行流程](macos-release.md) | 验证版本与标识、清单字段、错误公钥、缺少签名、已有输出及摘要错误。测试隔离外部命令，不上传或签名 |

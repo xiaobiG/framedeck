@@ -11,9 +11,11 @@
 | 平台 | 获取与运行 | 默认成品位置 |
 | --- | --- | --- |
 | Windows x64 | 从 [Releases](https://github.com/xiaobiG/framedeck/releases) 下载 `FrameDeck-<版本>-win64-portable.zip` 和同名 `.sha256`。完整解压到可写目录，双击 `FrameDeck.exe`。需要 OpenGL 驱动 | 程序旁的 `Clips` |
-| macOS · Apple Silicon | 按 [Mac 构建说明](docs/macos.md)生成 `FrameDeck.app`。可将封装后的整个应用拖入「应用程序」。当前在 macOS 27.2.1 验证，使用本地临时签名，未公证 | `~/Movies/FrameDeck` |
+| macOS · Apple Silicon | 按 [Mac 构建说明](docs/macos.md)生成独立应用或 [DMG 安装包](docs/macos-release.md)。打开 DMG，将 FrameDeck 拖入「应用程序」。本机在 macOS 27.2.1 验证，默认使用临时签名，未公证 | `~/Movies/FrameDeck` |
 
-本页描述 `main` 分支 0.7.0。GitHub 已发布的 0.6.0 预览版为 Windows 版本，使用旧版本请查阅[对应说明](https://github.com/xiaobiG/framedeck/blob/v0.6.0/README.md)。GitHub 自动生成的源码 ZIP 需要自行构建。当前没有发布 Mac 安装包。
+本页描述 `main` 分支 0.8.0。GitHub 已发布的 0.6.0 预览版为 Windows 版本，使用旧版本请查阅[对应说明](https://github.com/xiaobiG/framedeck/blob/v0.6.0/README.md)。GitHub 自动生成的源码 ZIP 需要自行构建。当前没有公开发布 Mac 安装包。
+
+Mac 版可从「帮助 → 检查更新…」查询正式版。在「设置 → 软件更新」可开启[每天自动检查](docs/configuration.md#mac-软件更新)，默认关闭。普通包提醒后需要手动下载并安装。
 
 ## 第一次剪辑
 
