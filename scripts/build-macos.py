@@ -5,6 +5,7 @@ from pathlib import Path
 import platform
 import plistlib
 import subprocess
+from practice_clip import render
 
 from mac_distribution import SPARKLE, UPDATE_SETTINGS, prepare_sparkle, public_key
 
@@ -50,31 +51,14 @@ def artwork(build, bundle):
     icon = resources / "FrameDeck.icns"
     demo = resources / "暮光航线.mp4"
     maker = build / "FrameDeckArt"
-    if all(path.is_file() and path.stat().st_mtime > max(maker.stat().st_mtime, Path(__file__).stat().st_mtime)
+    sources = (maker, Path(__file__), Path(__file__).with_name("practice_clip.py"))
+    if all(path.is_file() and path.stat().st_mtime > max(src.stat().st_mtime for src in sources)
            for path in (icon, demo)):
         return
     iconset = build / "FrameDeck.iconset"
     iconset.mkdir(exist_ok=True)
     ffmpeg = bundle / "Contents/MacOS/Tools/ffmpeg"
-    # A quiet, deterministic surf sound. The silent lead-in and changing
-    # amplitude also make the sample useful for checking timeline alignment.
-    swells = [(1.5, .45, .60), (2.2, .18, .21), (3.5, .31, .83), (4.2, .4, .35),
-              (5.7, .12, .32), (6.7, .56, .93), (7.8, .31, .47), (9.4, .26, .71),
-              (10.2, .5, .4), (11.1, .24, .22)]
-    gain = "+".join(f"{level}*exp(-pow((t-{time})/{width},2))" for time, width, level in swells)
-    surf = ("anoisesrc=d=12:r=48000:c=pink:s=716:a=0.10,highpass=f=84,lowpass=f=4400,"
-            f"aeval='val(0)*(0.01+{gain})',afade=t=in:st=0.45:d=0.6,afade=t=out:st=11:d=1")
-    with subprocess.Popen([maker, iconset], stdout=subprocess.PIPE) as renderer:
-        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra",
-                        "-s", "1600x900", "-r", "24", "-i", "pipe:0",
-                        "-f", "lavfi", "-i", surf, "-c:a", "aac", "-b:a", "112k", "-vf",
-                        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-                        "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709",
-                        "-colorspace", "bt709", "-c:v", "libx264", "-threads:v", "4",
-                        "-preset", "veryfast", "-crf", "17", "-g", "48", "-movflags", "+faststart",
-                        "-y", build / "demo.mp4"], stdin=renderer.stdout, check=True)
-        if renderer.wait() != 0:
-            raise SystemExit("Could not generate app artwork")
+    render(maker, iconset, ffmpeg, build / "demo.mp4")
     subprocess.run(["/usr/bin/iconutil", "-c", "icns", "-o", icon, iconset], check=True)
     (build / "demo.mp4").replace(demo)
 

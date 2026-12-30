@@ -191,6 +191,9 @@ macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆�
 | U115 | Mac 默认目录 | [tests/library.cpp](../tests/library.cpp) · [副本核对](../scripts/test-macos-workflow.py) | `PASS cancel keeps default directory`、`PASS accept new default directory`、`PASS restored folder contains original demo bytes`、`PASS restore platform default` |
 | U116 | Mac 普通包交互 | [原生面板复测步骤和结果](macos.md#正式版偏好复核) | 在安装版独立操作，核对重启后的音量、静音、倍速、实际写入的三份文件及原声。此项需在桌面复测，不随 Qt 测试脚本执行。 |
 | U117 | Mac 更新 | [tests/library.cpp](../tests/library.cpp) · [独立进程](../scripts/test-macos-workflow.py) | `PASS restored update policy`、`PASS isolated update preference`、`PASS daily schedule and clock rollback`。可选联网阶段应出现 `PASS manual HTTPS check with automatic checks off` |
+| U118 | Windows 播放与导出 | [编辑器专项](../scripts/test-windows-editor.py) `--only preferences` | `PASS first clip uses persisted preview`、`PASS F4 identical copy`、`PASS three-second selection contains 72 frames` |
+| U119 | Windows 更新逻辑 | [编辑器专项](../scripts/test-windows-editor.py) `--only updates` | `PASS Windows prerelease sorted numerically`、`PASS verify local ZIP digest`、`PASS restored update policy`。不含可选联网测试。 |
+| U120 | Windows 胶片和波形 | [编辑器专项](../scripts/test-windows-editor.py) `--only timeline` | `PASS stable preview`、`PASS fullscreen editor`、`PASS VFR handle time`、`PASS second stream with delay and no stale peaks` |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |

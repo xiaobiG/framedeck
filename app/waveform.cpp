@@ -6,7 +6,11 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#ifdef Q_OS_WIN
+#include "preview_process.h"
+#else
 #include <sys/resource.h>
+#endif
 
 namespace {
 constexpr int rate = 12000;
@@ -46,16 +50,26 @@ void Waveform::decode(quint64 id, const QString &file, int stream, double durati
     if (id != m_id) return;
     QProcess reader;
     reader.setStandardErrorFile(QProcess::nullDevice());
-    reader.setChildProcessModifier([] { setpriority(PRIO_PROCESS, 0, 12); });
     const QDir bin(QCoreApplication::applicationDirPath());
+#ifdef Q_OS_WIN
+    configurePreviewProcess(reader);
+    reader.setProgram(bin.filePath("Tools/ffmpeg.exe"));
+    QStringList args;
+#else
+    reader.setChildProcessModifier([] { setpriority(PRIO_PROCESS, 0, 12); });
     // The supervisor closes the decoder if this instance is cancelled or
     // disappears. Respect stream delay and gaps before measuring the peaks.
-    reader.start(bin.filePath("FrameDeckWatch"), {
-        "ffmpeg", "-v", "error", "-nostdin", "-threads", "1", "-filter_threads", "1",
+    reader.setProgram(bin.filePath("FrameDeckWatch"));
+    QStringList args{"ffmpeg"};
+#endif
+    args.append(QStringList{
+        "-v", "error", "-nostdin", "-threads", "1", "-filter_threads", "1",
         "-protocol_whitelist", "file,pipe", "-i", file, "-map", "0:" + QString::number(stream),
         "-t", QString::number(duration, 'f', 6), "-vn", "-sn", "-dn",
         "-af", "aresample=12000:async=1:first_pts=0", "-ac", "2", "-f", "s16le", "pipe:1"
     });
+    reader.setArguments(args);
+    reader.start();
     QList<quint16> peaks;
     QByteArray pcm;
     int samples = 0;
@@ -102,11 +116,16 @@ void Waveform::decode(quint64 id, const QString &file, int stream, double durati
         if (publish.elapsed() >= 180 && peaks.size() > delivered) update(false);
     }
     if (reader.state() != QProcess::NotRunning) {
+#ifdef Q_OS_WIN
+        reader.kill();
+        reader.waitForFinished(1000);
+#else
         reader.closeWriteChannel();
         if (!reader.waitForFinished(2200)) {
             reader.kill();
             reader.waitForFinished(1000);
         }
+#endif
     }
     if (id != m_id) return;
     if (!ok) {

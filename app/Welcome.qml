@@ -132,8 +132,8 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 12
-            DeckButton { text: "添加视频"; glyph: "add"; keyHint: "⌘O"; primary: true; height: 44; onClicked: welcome.addFiles() }
-            DeckButton { text: "打开目录"; glyph: "open"; keyHint: "⇧⌘O"; height: 44; onClicked: welcome.openDirectory() }
+            DeckButton { text: "添加视频"; glyph: "add"; keyHint: Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"; primary: true; height: 44; onClicked: welcome.addFiles() }
+            DeckButton { text: "打开目录"; glyph: "open"; keyHint: Qt.platform.os === "osx" ? "⇧⌘O" : "Ctrl+Shift+O"; height: 44; onClicked: welcome.openDirectory() }
         }
         DeckButton {
             anchors.horizontalCenter: parent.horizontalCenter

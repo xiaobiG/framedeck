@@ -14,11 +14,14 @@
 #include <cmath>
 #ifdef Q_OS_MACOS
 #include "../app/updates.h"
+#else
+#include "../app/updates_win.h"
+#include <QCryptographicHash>
+#endif
 #include "../app/waveform.h"
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QWheelEvent>
-#endif
 
 namespace {
 QQuickItem *findVisible(QQuickItem *parent, const QString &name) {
@@ -41,7 +44,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     if (!p || !QTest::qWaitForWindowExposed(w)) return 3;
     // The macOS workflow addresses this window's controls directly. It does
     // not steal focus from another app or dispatch global keyboard events.
-    if (!phase.startsWith("mac-")) {
+    if (!phase.startsWith("mac-") && !phase.startsWith("win-")) {
         w->requestActivate();
         if (!QTest::qWaitForWindowActive(w)) return 3;
     }
@@ -99,12 +102,17 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
     if (!wait([&] { return prop("rendererReady").toBool() && prop("settingsReady").toBool(); },
               "renderer and database ready")) return 4;
 
-#ifdef Q_OS_MACOS
     auto *envelope = qobject_cast<Waveform *>(qmlContext(w)->contextProperty("audioEnvelope").value<QObject *>());
     if (!envelope) return 190;
-    auto *updates = qobject_cast<MacUpdates *>(qmlContext(w)->contextProperty("macUpdates").value<QObject *>());
+#ifdef Q_OS_MACOS
+    using Updates = MacUpdates;
+#else
+    using Updates = WindowsUpdates;
+#endif
+    auto *updates = qobject_cast<Updates *>(qmlContext(w)->contextProperty("updateService").value<QObject *>());
     if (!updates) return 191;
-    if (phase.startsWith("mac-updates-")) {
+    if (phase.startsWith("mac-updates-") || phase.startsWith("win-updates-")) {
+#ifdef Q_OS_MACOS
         const QByteArray release = R"({"draft":false,"prerelease":false,"tag_name":"macos-v1.10.2","assets":[)"
             R"({"name":"FrameDeck-1.10.2-macOS-arm64.dmg","size":5,"state":"uploaded","browser_download_url":)"
             R"("https://github.com/xiaobiG/framedeck/releases/download/macos-v1.10.2/FrameDeck-1.10.2-macOS-arm64.dmg"}]})";
@@ -117,8 +125,35 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
             if (!check(MacUpdates::releaseVersion(QByteArray(release).replace(from,to)).isEmpty(),
                        "reject invalid release: " + QString::fromUtf8(to))) return 193;
         }
-        if (!check(!MacUpdates::checkDue(1,86400) && MacUpdates::checkDue(1,86401) &&
-                   MacUpdates::checkDue(0,500) && MacUpdates::checkDue(234,100), "daily schedule and clock rollback"))
+#else
+        const QByteArray hash = QCryptographicHash::hash("hello", QCryptographicHash::Sha256).toHex();
+        const QByteArray release = R"({"draft":false,"prerelease":true,"tag_name":"v1.10.2","assets":[)"
+            R"({"name":"FrameDeck-1.10.2-win64-portable.zip","size":5,"state":"uploaded","browser_download_url":)"
+            R"("https://github.com/xiaobiG/framedeck/releases/download/v1.10.2/FrameDeck-1.10.2-win64-portable.zip",)"
+            R"("digest":"sha256:)" + hash + R"("},{"name":"FrameDeck-1.10.2-win64-portable.zip.sha256",)"
+            R"("size":100,"state":"uploaded","browser_download_url":)"
+            R"("https://github.com/xiaobiG/framedeck/releases/download/v1.10.2/FrameDeck-1.10.2-win64-portable.zip.sha256"}]})";
+        const auto best = Updates::latest("[" + QByteArray(release).replace("1.10.2","1.9.9") + "," +
+            release + "," + QByteArray(release).replace("v1.", "macos-v9.") + "]");
+        if (!check(best.version=="1.10.2", "Windows prerelease sorted numerically")) return 192;
+        for (const auto &[from,to] : QList<QPair<QByteArray,QByteArray>>{
+             {"draft\":false","draft\":true"}, {"v1.","macos-v1."}, {"sha256:", "md5:"},
+             {"https://github.com/","https://other.invalid/"}, {"uploaded","open"}, {"zip.sha256","zip.txt"},
+             {"win64","arm64"}, {"1.10.2","1.10.2-rc1"}, {"size\":5","size\":0"}}) {
+            if (!check(Updates::latest("[" + QByteArray(release).replace(from,to) + "]").version.isEmpty(),
+                       "reject invalid release: " + QString::fromUtf8(to))) return 193;
+        }
+        QFile zip(dir.filePath(best.file));
+        auto write = [&](const QByteArray &bytes) {
+            if (!zip.open(QIODevice::WriteOnly) || zip.write(bytes)!=bytes.size()) return false;
+            zip.close();
+            return true;
+        };
+        if (!check(write("hello") && Updates::matches(best, zip.fileName()) &&
+                   write("wrong") && !Updates::matches(best, zip.fileName()), "verify local ZIP digest")) return 193;
+#endif
+        if (!check(!Updates::checkDue(1,86400) && Updates::checkDue(1,86401) &&
+                   Updates::checkDue(0,500) && Updates::checkDue(234,100), "daily schedule and clock rollback"))
             return 194;
         if (!click("settingsButton") || !wait([&]{return findVisible(w->contentItem(),"openUpdates");},
                 "preferences show updates")) return 195;
@@ -126,16 +161,17 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         if (!click("openUpdates") || !wait([&]{return findVisible(w->contentItem(),"autoUpdates");},
                 "open update settings")) return 196;
         QTest::qWait(180);
-        if (phase == "mac-updates-online") {
+        if (phase.endsWith("-online")) {
             if (!click("checkForUpdates") || !QTest::qWaitFor([&]{return !updates->checking();},20000)) return 197;
             log << updates->status() << Qt::endl;
             QTest::qWait(160);
             capture("online");
             return check(!updates->status().isEmpty() && !updates->status().startsWith("无法") &&
+                         !updates->status().startsWith("未能") && !updates->status().contains("限制") &&
                          !updates->status().contains("上限") && !updates->automatic(),
                          "manual HTTPS check with automatic checks off") ? 0 : 198;
         }
-        const bool enabling = phase == "mac-updates-write";
+        const bool enabling = phase.endsWith("-write");
         if (!check(!updates->signedUpdates() && !updates->downloads() && updates->automatic()!=enabling,
                    "restored update policy") || !click("autoUpdates")) return 199;
         QTest::qWait(800);
@@ -148,21 +184,35 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
                p->getProperty("volume").toInt()==level && p->getProperty("mute").toBool()==mute &&
                p->getProperty("speed").toDouble()==speed;
     };
-    if (phase.startsWith("mac-pref-")) {
-        const auto defaultFolder = dir.filePath("Clips");
-        if (phase == "mac-pref-corrupt")
+    if (phase.startsWith("mac-pref-") || phase.startsWith("win-pref-")) {
+        const auto defaultFolder = Player::defaultClips();
+        if (phase.endsWith("-corrupt"))
             return wait([&]{return previewIs(100,false,1) && !updates->automatic();},
                         "invalid preview values ignored and updates remain off") ? 0 : 121;
-        if (phase == "mac-pref-zero")
+        if (phase.endsWith("-zero"))
             return wait([&]{return previewIs(0,false,1) && prop("folder")==defaultFolder;},
                         "zero volume and default destination restored") ? 0 : 122;
-        if (phase == "mac-pref-read") {
+        if (phase.endsWith("-read")) {
             if (!wait([&]{return previewIs(37,true,1.25) && prop("folder")==output;},
                       "stored preview and output before playback")) return 123;
             if (!click("playDemo") || !wait([&]{return p->position()>.08 && previewIs(37,true,1.25);},
                       "first clip uses persisted preview")) return 124;
             if (!click("copySource") || !wait([&]{return !prop("pending").toInt() &&
-                QFileInfo::exists(output+"/暮光航线.mp4");}, "save uses selected directory")) return 125;
+                QFileInfo::exists(output+"/"+p->name());}, "save uses selected directory")) return 125;
+#ifdef Q_OS_WIN
+            p->toggle();
+            p->jump(2.5);
+            if (!wait([&]{return !p->busy() && std::abs(p->position()-2.5)<.04;}, "seek A") ||
+                !click("setA")) return 125;
+            p->jump(5.5);
+            if (!wait([&]{return !p->busy() && std::abs(p->position()-5.5)<.04;}, "seek B") ||
+                !click("setB") || !click("exportRange") || !wait([&]{return !prop("pending").toInt() &&
+                QDir(output).entryList({"*.mp4"}).size()==2;}, "precision at muted 1.25x")) return 125;
+            if (!click("quickClip") || !wait([&]{return !prop("pending").toInt() &&
+                QDir(output).entryList({"*.mp4"}).size()==3;}, "quick clip to custom folder")) return 125;
+            if (!QMetaObject::invokeMethod(w, "screenshot") || !wait([&]{return !p->frameBusy() &&
+                QDir(output).entryList({"*.jpg"}).size()==1;}, "screenshot to custom folder")) return 125;
+#endif
             if (!click("settingsButton") || !wait([&]{return findVisible(w->contentItem(),"resetDestination");},
                     "destination settings visible")) return 126;
             QTest::qWait(120);
@@ -174,7 +224,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
             p->setVolume(0);
             return wait([&]{return previewIs(0,false,1);}, "set zero volume before quit") ? 0 : 129;
         }
-        if (phase != "mac-pref-write" ||
+        if (!phase.endsWith("-write") ||
             !wait([&]{return previewIs(100,false,1) && prop("folder")==defaultFolder;}, "first run defaults"))
             return 130;
         if (!click("playDemo") || !wait([&]{return p->position()>.04;}, "playing preference fixture") ||
@@ -213,7 +263,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         QCoreApplication::sendEvent(w, &event);
         return event.isAccepted();
     };
-    if (phase == "mac-envelope") {
+    if (phase == "mac-envelope" || phase == "win-envelope") {
         const auto hour = dir.filePath("一小时.flac");
         const auto video = dir.filePath("无声.mp4");
         QElapsedTimer clock;
@@ -242,7 +292,7 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         return check(envelope->peakCount()==6000 && envelope->bars(0,1,1).value(0).toInt()==0 &&
             envelope->bars(4,5,1).value(0).toInt()>1000, "second stream with delay and no stale peaks") ? 0 : 164;
     }
-    if (phase == "mac-silent") {
+    if (phase == "mac-silent" || phase == "win-silent") {
         if (!wait([&] { return p->position() > .04 && p->duration() > 11.9; }, "silent video")) return 191;
         QTest::qWait(320);
         if (!check(p->audioStream() < 0 && !findVisible(w->contentItem(), "waveform") &&
@@ -264,10 +314,10 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         p->moveMark(true,p->duration());
         return check(p->markB()==p->duration(), "exclusive end of file") ? 0 : 169;
     }
-    if (phase == "mac-demo" || phase == "mac-preview") {
+    if (phase == "mac-demo" || phase == "mac-preview" || phase == "win-demo" || phase == "win-preview") {
         if (!check(p->getProperty("autoload-files").isValid() && !p->getProperty("autoload-files").toBool(),
                    "no automatic sibling scan")) return 189;
-        const bool demo = phase == "mac-demo";
+        const bool demo = phase.endsWith("-demo");
         if (demo) {
             QTest::qWait(250);
             capture("start");
@@ -281,7 +331,16 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         elapsed.start();
         if (!wait([&] { return p->position() > .04 && p->duration() > 11.95; }, "playing")) return 246;
         log << "playback_ms=" << elapsed.elapsed() << " format=" << p->videoInfo() << Qt::endl;
-        if (!wait([&] { return sample("sample0") && sample("sample9"); }, "storyboard ready")) return 247;
+#ifdef Q_OS_WIN
+        if (!wait([&]{auto *entries = findVisible(w->contentItem(), "entries");
+                return entries && entries->height() >= 59;}, "playlist fits a full row")) return 179;
+#endif
+        if (!wait([&] {
+            auto *strip = findVisible(w->contentItem(), "filmstrip");
+            if (!strip) return false;
+            const int count = strip->property("count").toInt();
+            return count >= 6 && sample("sample0") && sample(qPrintable("sample" + QString::number(count-1)));
+        }, "storyboard ready")) return 247;
         log << "samples_ms=" << elapsed.elapsed() << " decoder=" << p->decoder() << Qt::endl;
         if (!wait([&] { return !envelope->loading() && envelope->available() &&
                     findVisible(w->contentItem(), "waveform"); }, "audio envelope ready")) return 193;
@@ -354,12 +413,23 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, anchor+QPoint(102,0));
         if (!check(p->markA()==2.5 && !p->busy() && prop("canClip").toBool(), "drag cancelled")) return 173;
         if (!click("zoomIn") || !check(timeline("zoom")>2.6 && click("zoomOut"), "zoom controls")) return 174;
+#ifdef Q_OS_WIN
+        if (!QMetaObject::invokeMethod(w, "screenMode") || !wait([&]{return prop("full").toBool();}, "fullscreen"))
+            return 176;
+        w->setProperty("overlay", true);
+        if (!wait([&]{return sample("sample0") && findVisible(w->contentItem(), "gripB");},
+                  "fullscreen editor")) return 177;
+        capture("fullscreen");
+        if (!QMetaObject::invokeMethod(w, "screenMode") || !wait([&]{return !prop("full").toBool();}, "windowed"))
+            return 178;
+#endif
         const auto silent = dir.filePath("无声.mp4");
         if (!add({silent}) || !wait([&] { return at(silent) && timeline("zoom")==1 &&
             p->markA()<0 && p->markB()<0 && p->audioStream()<0 && !envelope->available() &&
             !findVisible(w->contentItem(), "waveform"); }, "switch resets timeline and peaks")) return 175;
         return 0;
     }
+#ifdef Q_OS_MACOS
     if (phase == "mac-finder") {
         return wait([&] {return at(t2) && prop("temporaryCount").toInt()==1 &&
                      prop("isTemporary").toBool();}, "Launch Services opened the video") ? 0 : 235;

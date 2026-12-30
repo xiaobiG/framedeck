@@ -26,6 +26,7 @@ Copy-Item -LiteralPath 'build/FrameDeck.exe','.deps/mpv/libmpv-2.dll','.deps/pre
 # Use app-local CRT DLLs from the VS redist, never ship an installer or copy System32.
 Copy-Item -Path "$crt/*.dll" -Destination $dest
 & "$PSScriptRoot/media-tools.ps1" -Destination "$dest/Tools" -Source $MediaBin -Pinned
+Copy-Item -LiteralPath 'build/Tools/FrameDeck-demo.mp4' -Destination "$dest/Tools"
 windeployqt --release --dir "$runtime" --qmldir "$PWD/app" --no-translations --no-compiler-runtime --no-system-d3d-compiler --no-system-dxc-compiler --skip-plugin-types qmltooling,generic --verbose 0 "$dest/FrameDeck.exe"
 Assert-FrameDeckCommand 'Qt deployment'
 # Basic is fixed in main.cpp. Omit optional control styles, their assets and developer metadata.
@@ -52,7 +53,7 @@ foreach ($file in 'FrameDeck.exe','MpvQt.dll','libmpv-2.dll','msvcp140.dll','vcr
 }
 $manifest = foreach ($file in Get-ChildItem -LiteralPath $dest -Recurse -File | Sort-Object FullName) {
     $name = [IO.Path]::GetRelativePath($dest, $file.FullName).Replace('\','/')
-    if ($name -match '(^Data/|^Clips/|Qt6Test|qmldbg_|\.pdb$|\.sqlite3|\.ini$|\.log$|\.mp4$|\.part$)') { throw "Unexpected $name" }
+    if ($name -cne 'Tools/FrameDeck-demo.mp4' -and $name -match '(^Data/|^Clips/|Qt6Test|qmldbg_|\.pdb$|\.sqlite3|\.ini$|\.log$|\.mp4$|\.part$)') { throw "Unexpected $name" }
     "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $name"
 }
 $manifest | Set-Content -Encoding ascii -LiteralPath "$dest/files.sha256"

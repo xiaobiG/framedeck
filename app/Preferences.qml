@@ -9,7 +9,8 @@ Popup {
     modal: true
     dim: false
     width: 450
-    padding: 14
+    readonly property bool compact: Qt.platform.os === "windows" && (parent?.height ?? 760) < 590
+    padding: compact ? 10 : 14
     property alias options: prefs
     signal openData()
     signal openUpdates()
@@ -59,12 +60,12 @@ Popup {
     }
     background: Rectangle { color: "#20232c"; radius: 14; border.color: "#414450" }
     contentItem: ColumnLayout {
-        spacing: 5
+        spacing: menu.compact ? 2 : 5
         RowLayout {
             Text { text: "播放与导出"; color: "white"; font { pixelSize: 17; weight: Font.DemiBold } Layout.fillWidth: true }
             DeckButton {
                 objectName: "openUpdates"
-                text: "软件更新"; visible: Qt.platform.os === "osx"; quiet: true
+                text: "软件更新"; quiet: true
                 onClicked: menu.openUpdates()
             }
             DeckButton {
@@ -116,6 +117,7 @@ Popup {
                     text: modelData
                     primary: prefs[line.key] === (index === 1)
                     Layout.preferredWidth: 107
+                    Layout.preferredHeight: menu.compact ? 32 : 38
                     onClicked: prefs[line.key] = index === 1
                 }
             }
@@ -150,7 +152,7 @@ Popup {
                        (prefs.sdr || prefs.output === 2 ? "HDR 转码映射为 SDR。" : "优先保留 HDR。") :
                    "多音轨、字幕或长关键帧会提示确认。") +
                   "\n" + (prefs.output === 2 ? "WebM 转码使用 VP9 和 Opus。" :
-                           prefs.hardware ? (Qt.platform.os === "osx" ? "优先用 VideoToolbox，失败时回到软件。" : "硬件优先，失败后用软件编码。") : "软件高质量转码，音频使用 AAC。") +
+                           prefs.hardware ? (Qt.platform.os === "osx" ? "优先用 VideoToolbox，失败时回到软件。" : "依次试用 NVENC、QSV、AMF，失败时回退软件。") : "软件高质量转码，音频使用 AAC。") +
                   "F4 复制原文件。"
             color: "#a5a9b7"; font.pixelSize: 13; lineHeight: 1.3
         }
@@ -161,6 +163,7 @@ Popup {
             onClicked: menu.advanced = !menu.advanced
         }
         Option { label: "色彩"; key: "sdr"; off: "优先保留"; on: "兼容 SDR"; visible: menu.advanced }
+        Option { label: "时间轴   Ctrl+Shift+B"; key: "filmstrip"; off: "简洁"; on: "胶片与波形"; visible: menu.advanced && Qt.platform.os === "windows" }
         Option { label: Qt.platform.os === "osx" ? "精剪   ⌘E" : "精剪   F5"; key: "smart"; off: "整段编码"; on: "智能剪辑"; visible: menu.advanced }
         Option { label: "最后尝试"; key: "rescue"; off: "严格输出"; on: "抢救片段"; visible: menu.advanced && prefs.automatic }
         Text {

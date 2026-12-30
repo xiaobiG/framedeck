@@ -7,7 +7,7 @@ import Deck 1.0
 ApplicationWindow {
     id: root
     width: 1240; height: 760
-    minimumWidth: 860; minimumHeight: 530
+    minimumWidth: 860; minimumHeight: mac ? 530 : 470
     visible: true
     color: "#101116"
     readonly property bool mac: Qt.platform.os === "osx"
@@ -24,7 +24,7 @@ ApplicationWindow {
     property string summary: ""
     property bool sidebar: true
     property int previewRevision: 0
-    readonly property bool welcome: mac && !media && !active.current && !scanning &&
+    readonly property bool welcome: !media && !active.current && !scanning &&
                                     !directory.directory && !temporary.count && !hasWork
     property bool settingsReady: false
     property bool userOpened: false
@@ -64,7 +64,7 @@ ApplicationWindow {
         player.markB < 0 ? "请标记 B 点" : !selectedRange ? "B 点须晚于 A 点" : ""
     readonly property string saved: exports.result
     readonly property int pending: exports.pending
-    readonly property bool hasWork: pending > 0 || (mac && player.frameBusy)
+    readonly property bool hasWork: pending > 0 || player.frameBusy
     readonly property string createError: mac ? "无法创建影片中的 FrameDeck 目录，请更改保存目录" : "无法创建 Clips，请更改保存目录"
     readonly property string toolError: "Tools 缺少 " + missingTools +
         (mac ? "，请检查应用包是否完整后重启" : "，请重新解压完整软件包后重启")
@@ -92,14 +92,14 @@ ApplicationWindow {
     function acceptFiles(urls) {
         let paths = []
         for (const url of urls) paths.push(player.localPath(url))
-        if (mac && paths.length === 1 && player.isDirectory(paths[0])) {
+        if (paths.length === 1 && player.isDirectory(paths[0])) {
             browse(paths[0], true)
             return
         }
         library.add(paths, ++selectionRevision)
     }
     function playSample() {
-        if (!mac || blocked) return
+        if (blocked) return
         for (let i = 0; i < temporary.count; ++i) {
             if (temporary.entries.get(i).path === demoClip) {
                 if (active !== temporary) {
@@ -185,6 +185,11 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        if (!mac) {
+            // Screen metrics here are logical pixels. Reserve room for window chrome.
+            width = Math.max(minimumWidth, Math.min(width, Screen.desktopAvailableWidth - 24))
+            height = Math.max(minimumHeight, Math.min(height, Screen.desktopAvailableHeight - 48))
+        }
         library.initialize(databaseFile, portableBase)
         if (!persistentData)
             notify("数据目录不可写或已被占用，本次不保存进度、任务和偏好")
@@ -206,8 +211,11 @@ ApplicationWindow {
         target: library
         function onRestored(path, output, missingOutput) {
             root.settingsReady = true
-            // If a selected drive is offline, ask where to save the next job.
-            if (!root.userPickedOutput) root.folder = root.mac && missingOutput ? "" : (output || defaultClips)
+            if (!root.userPickedOutput) {
+                root.folder = root.mac && missingOutput ? "" : (output || defaultClips)
+                if (!root.mac && missingOutput)
+                    root.notify("上次的保存目录不可用，本次将保存到程序旁的 Clips。可在设置中更改。")
+            }
             if (root.userOpened) return
             if (!root.selectionRevision && initialVideos.length) {
                 root.active = temporary
@@ -421,7 +429,7 @@ ApplicationWindow {
     }
     Updates {
         id: updates
-        service: root.mac ? macUpdates : null
+        service: updateService
         busy: root.hasWork
         anchors.centerIn: parent
     }
@@ -525,6 +533,10 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+O"; enabled: !root.mac && !root.blocked; onActivated: picker.open() }
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: !root.mac && !root.blocked; onActivated: sourceDialog.open() }
     Shortcut { sequence: "Ctrl+B"; enabled: !root.full && !root.blocked; onActivated: root.sidebar = !root.sidebar }
+    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !root.mac && !root.blocked && !bar.editing; onActivated: root.prefs.filmstrip = !root.prefs.filmstrip }
+    Shortcut { sequence: "Ctrl+="; enabled: !root.mac && bar.canZoom; onActivated: bar.scaleBy(2) }
+    Shortcut { sequence: "Ctrl+-"; enabled: !root.mac && bar.canZoom; onActivated: bar.scaleBy(.5) }
+    Shortcut { sequence: "Ctrl+Shift+0"; enabled: !root.mac && bar.canZoom; onActivated: bar.fit() }
     Shortcut { sequence: "Ctrl+1"; enabled: !root.blocked; onActivated: root.switchList(false) }
     Shortcut { sequence: "Ctrl+2"; enabled: !root.blocked; onActivated: root.switchList(true) }
     Shortcut { sequence: "G"; autoRepeat: false; enabled: !root.blocked; onActivated: root.quick() }
@@ -577,12 +589,12 @@ ApplicationWindow {
                 Layout.fillWidth: true; spacing: 3
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
-                    text: root.welcome ? "" : player.name || "本地视频"
+                    text: root.welcome ? "" : player.source === demoClip ? "暮光航线" : player.name || "本地视频"
                     color: root.media ? "#f6f7fb" : root.dim
                     font.pixelSize: 14; font.weight: root.mac ? Font.DemiBold : Font.Normal
                 }
                 Text {
-                    visible: root.mac && !!player.videoInfo
+                    visible: !!player.videoInfo
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: player.videoInfo; color: "#9fa5b4"; font.pixelSize: 11
                 }
@@ -601,7 +613,7 @@ ApplicationWindow {
             }
             DeckButton {
                 objectName: "settingsButton"
-                text: "设置 · " + root.prefs.formatName + (root.mac && root.width >= 1050 && root.prefs.hardware && root.prefs.output !== 2 ? "  硬编优先" : "")
+                text: "设置 · " + root.prefs.formatName + (root.width >= 1050 && root.prefs.hardware && root.prefs.output !== 2 ? "  硬编优先" : "")
                 quiet: true; tip: "设置默认保存目录、输出格式和播放操作"; onClicked: prefsMenu.open()
             }
             DeckButton { text: "打开目录"; glyph: "open"; tip: "递归浏览视频   Ctrl + Shift + O"; onClicked: sourceDialog.open() }
@@ -616,7 +628,7 @@ ApplicationWindow {
         visible: !root.full && root.sidebar && !root.welcome
         anchors { left: parent.left; top: header.bottom; bottom: dock.top }
         width: visible ? Math.max(246, Math.min(334, root.width * (root.mac ? 0.225 : 0.24))) : 0
-        previews: root.mac && root.prefs.filmstrip
+        previews: root.prefs.filmstrip && !missingTools
         player: player
         session: root.active
         directoryCount: directory.count
@@ -786,16 +798,17 @@ ApplicationWindow {
             Rectangle { anchors.centerIn: parent; width: 66; height: 4; radius: 2; color: "#787d8c" }
         }
         readonly property bool compact: width < 1140
-        readonly property bool film: root.mac && !root.full && root.prefs.filmstrip && player.duration > 0
+        readonly property bool film: (!root.full || (!root.mac && root.overlay)) &&
+                                     root.prefs.filmstrip && !missingTools && player.duration > 0
         readonly property bool small: root.height < 650
         // The waveform belongs to the source. Recreating the strip after
         // fullscreen must not start another scan of a potentially long clip.
-        readonly property bool wantWave: root.mac && player.audioStream >= 0 &&
+        readonly property bool wantWave: !missingTools && player.audioStream >= 0 &&
                                          player.duration > 0 && root.prefs.filmstrip
         onWantWaveChanged: {
             loadWave.stop()
             if (wantWave) loadWave.start()
-            else if (root.mac) audioEnvelope.load("", -1, 0)
+            else audioEnvelope.load("", -1, 0)
         }
         Timer {
             id: loadWave
@@ -816,13 +829,13 @@ ApplicationWindow {
                 Text { text: root.stamp(bar.pressed ? bar.value : player.displayPosition); font { family: root.digits; pixelSize: 14 } color: dock.film ? root.coral : "#edf0f5" }
                 Row {
                     visible: dock.film; spacing: 2
-                    TimelineButton { objectName: "zoomOut"; text: "−"; tip: "缩小时间轴   ⌘−"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.scaleBy(.5) }
+                    TimelineButton { objectName: "zoomOut"; text: "−"; tip: root.mac ? "缩小时间轴   ⌘−" : "缩小时间轴   Ctrl+−"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.scaleBy(.5) }
                     TimelineButton {
                         objectName: "zoomReset"; width: 43
                         text: bar.zoom < 1000 ? Number(bar.zoom.toPrecision(3)) + "×" : Number((bar.zoom/1000).toPrecision(2)) + "k×"
-                        tip: "显示全片   ⇧⌘0"; enabled: bar.canZoom; onClicked: bar.fit()
+                        tip: root.mac ? "显示全片   ⇧⌘0" : "显示全片   Ctrl+Shift+0"; enabled: bar.canZoom; onClicked: bar.fit()
                     }
-                    TimelineButton { objectName: "zoomIn"; text: "+"; tip: "放大时间轴   ⌘="; enabled: bar.canZoom && bar.span > .25; onClicked: bar.scaleBy(2) }
+                    TimelineButton { objectName: "zoomIn"; text: "+"; tip: root.mac ? "放大时间轴   ⌘=" : "放大时间轴   Ctrl+="; enabled: bar.canZoom && bar.span > .25; onClicked: bar.scaleBy(2) }
                 }
             }
             Slider {
@@ -943,7 +956,7 @@ ApplicationWindow {
                 Row {
                     visible: dock.film; spacing: 3
                     TimelineButton { objectName: "fitSelection"; width: 50; text: "选区"; tip: "放大至 A/B 选区"; enabled: bar.canZoom && root.selectedRange; onClicked: bar.fitSelection() }
-                    TimelineButton { objectName: "fitAll"; width: 48; text: "全片"; tip: "显示全片   ⇧⌘0"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.fit() }
+                    TimelineButton { objectName: "fitAll"; width: 48; text: "全片"; tip: root.mac ? "显示全片   ⇧⌘0" : "显示全片   Ctrl+Shift+0"; enabled: bar.canZoom && bar.zoomed; onClicked: bar.fit() }
                 }
             }
         }
@@ -1026,13 +1039,13 @@ ApplicationWindow {
         Text {
             anchors { left: parent.left; leftMargin: 23; right: parent.right; rightMargin: 22; bottom: parent.bottom; bottomMargin: 11 }
             color: root.dim; font.pixelSize: 12; elide: Text.ElideMiddle; textFormat: Text.PlainText
-            ToolTip.visible: root.mac && !root.full && !!root.folder && outputHover.hovered
+            ToolTip.visible: !root.full && !!root.folder && outputHover.hovered
             ToolTip.text: root.folder
             HoverHandler { id: outputHover }
             text: root.full ? "C   隐藏剪辑条       T   任务       Esc   退出全屏" :
                 (root.isTemporary ? "空格   播放 / 暂停" : "空格   复制并预览下一条     K   播放 / 暂停") +
                 (dock.film && !dock.compact ? "       滚动缩放时间轴    ·    拖动 A / B 微调" : "") +
-                (root.folder ? "       ·       保存到    " + (root.mac ? root.folder.split("/").pop() || "/" : root.folder) : "       ·       保存时选择目录")
+                (root.folder ? "       ·       保存到    " + (root.folder.split("/").pop() || root.folder) : "       ·       保存时选择目录")
         }
     }
 
@@ -1140,7 +1153,7 @@ ApplicationWindow {
     }
     Rectangle {
         id: toast
-        visible: toastTime.running && !bar.hovered
+        visible: toastTime.running && !bar.hovered && !prefsMenu.visible && !updates.visible
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
         anchors.bottomMargin: dock.visible && dock.y >= 90 ? root.height - dock.y + 20 : 28
         color: "#f0232630"; radius: 11; border.color: "#424550"

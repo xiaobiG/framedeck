@@ -8,7 +8,7 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network)
 find_package(MpvQt 1.2 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -24,11 +24,11 @@ cxx_qt_import_crate(
     QT_MODULES Qt::Core
 )
 
-qt_add_executable(FrameDeck WIN32 app/main.cpp app/decode.cpp app/frame.cpp app/player.cpp app/player.h)
+qt_add_executable(FrameDeck WIN32 app/main.cpp app/decode.cpp app/frame.cpp app/player.cpp app/player.h
+    app/waveform.cpp app/waveform.h)
 if(APPLE)
     enable_language(OBJCXX)
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
-    target_sources(FrameDeck PRIVATE app/mac.cpp app/mac.h app/previews.mm app/waveform.cpp app/waveform.h
+    target_sources(FrameDeck PRIVATE app/mac.cpp app/mac.h app/previews.mm
         app/updates.mm app/updates.h)
     set_target_properties(FrameDeck PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     set_source_files_properties(app/previews.mm app/updates.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -37,7 +37,7 @@ if(APPLE)
         target_link_libraries(FrameDeck PRIVATE "${FRAMEDECK_SPARKLE_SDK}/Sparkle.framework")
         target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_SPARKLE)
     endif()
-    target_link_libraries(FrameDeck PRIVATE Qt6::Network "-framework AVFoundation" "-framework CoreMedia"
+    target_link_libraries(FrameDeck PRIVATE "-framework AVFoundation" "-framework CoreMedia"
         "-framework CoreGraphics" "-framework Foundation")
     add_executable(FrameDeckWatch app/watch.cpp)
     target_link_libraries(FrameDeckWatch PRIVATE Qt6::Core)
@@ -65,6 +65,10 @@ endif()
 target_compile_definitions(FrameDeck PRIVATE FRAMEDECK_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(FrameDeck PRIVATE $<$<CONFIG:Release>:QT_NO_MESSAGELOGCONTEXT>)
 if(WIN32)
+    add_executable(FrameDeckArt scripts/macos-art.cpp)
+    target_compile_options(FrameDeckArt PRIVATE /utf-8)
+    target_link_libraries(FrameDeckArt PRIVATE Qt6::Gui)
+    target_sources(FrameDeck PRIVATE app/previews_win.cpp app/updates_win.cpp app/updates_win.h)
     configure_file(app/version.rc.in version.rc @ONLY)
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/version.rc" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/FrameDeck.ico")
     target_sources(FrameDeck PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
@@ -76,7 +80,7 @@ qt_add_resources(FrameDeck "ui" PREFIX "/" BASE "app" FILES
     app/Filmstrip.qml app/Welcome.qml app/Updates.qml
     app/Main.qml app/ControlZones.qml app/Preferences.qml app/PlaybackControls.qml app/DeckButton.qml app/Glyph.qml app/Playlist.qml app/Session.qml app/Tasks.qml)
 target_link_libraries(FrameDeck PRIVATE
-    Qt6::Quick Qt6::QuickControls2 MpvQt::MpvQt framedeck_bridge)
+    Qt6::Quick Qt6::QuickControls2 Qt6::Network MpvQt::MpvQt framedeck_bridge)
 if(MSVC)
     target_compile_options(FrameDeck PRIVATE /utf-8 /permissive-)
 endif()

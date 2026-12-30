@@ -48,6 +48,8 @@ def verify(path):
         names = z.namelist()
         require(len({p.casefold() for p in names}) == len(names), "Duplicate filename")
         for name in names:
+            if name == "FrameDeck/Tools/FrameDeck-demo.mp4":
+                continue
             require(name.startswith("FrameDeck/") and not re.search(
                 r"(?i)(?:\\|:|//|/(?:\.\.?|\.git|data|clips|\.deps|target|build)/|Qt6Test|qmldbg_|"
                 r"\.(?:sqlite3.*|ini|log|pdb|wsb|part|mp4|mov|mkv|webm|env|xlsx)$)", name
@@ -60,7 +62,7 @@ def verify(path):
             entries[name] = sha
         require({f"FrameDeck/{name}" for name in entries} | {manifest} ==
                 {n for n in names if not n.endswith("/")}, "Manifest does not cover all files")
-        for needed in ("FrameDeck.exe", "Tools/ffmpeg.exe", "Tools/ffprobe.exe", "LICENSE",
+        for needed in ("FrameDeck.exe", "Tools/ffmpeg.exe", "Tools/ffprobe.exe", "Tools/FrameDeck-demo.mp4", "LICENSE",
                        "Licenses/NOTICE.txt", "Licenses/MpvQt-source.zip", "Licenses/Rust-notices.zip",
                        "Licenses/FFmpeg-LICENSE.txt", "Licenses/mpv-Copyright.txt",
                        "Licenses/Qt-components.json", "platforms/qwindows.dll", "libmpv-2.dll",
@@ -79,6 +81,10 @@ def verify(path):
             def run(tool, *args):
                 return subprocess.check_output([tools / (tool + ".exe"), "-v", "error", *args],
                                                env=env, cwd=folder)
+            demo = z.extract("FrameDeck/Tools/FrameDeck-demo.mp4", folder)
+            require(run("ffprobe", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
+                        "-of", "csv=p=0", demo).strip() == b"288", "Invalid built-in practice clip")
+            run("ffmpeg", "-xerror", "-i", demo, "-map", "0:v", "-map", "0:a", "-f", "null", "-")
             run("ffmpeg", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=1",
                 "-c:v", "libx264", movie)
             require(run("ffprobe", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",

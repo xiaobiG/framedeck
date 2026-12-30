@@ -10,6 +10,10 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 QColor mix(const QColor &a, const QColor &b, double t) {
@@ -230,6 +234,9 @@ int main(int argc, char **argv) {
     }
     QCoreApplication app(argc,argv);
     if (argc != 2) return 2;
+#ifdef Q_OS_WIN
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 3;
+#endif
     const QDir icons(app.arguments().at(1));
     for (int edge : {16,32,128,256,512}) {
         const auto file = QString("icon_%1x%1").arg(edge);

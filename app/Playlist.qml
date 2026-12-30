@@ -14,6 +14,7 @@ Rectangle {
     required property int temporaryCount
     readonly property bool temp: session.temporary
     readonly property bool mac: Qt.platform.os === "osx"
+    readonly property bool compact: !mac && height < 270
     readonly property string accent: "#ff8972"
     color: mac ? "#121317" : "#171920"
     clip: true
@@ -69,7 +70,7 @@ Rectangle {
             radius: 9
             Layout.fillWidth: true
             Layout.preferredHeight: 45
-            Layout.margins: 13
+            Layout.margins: panel.compact ? 6 : 13
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 4
@@ -82,7 +83,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 19; Layout.rightMargin: 9
             Layout.preferredHeight: 40
-            Layout.bottomMargin: 8
+            Layout.bottomMargin: panel.compact ? 0 : 8
             spacing: 7
             Glyph { kind: temp ? "play" : "open"; ink: "#a4abbd"; implicitWidth: 17 }
             Text {
@@ -136,7 +137,7 @@ Rectangle {
             ListView {
                 id: view
                 objectName: "entries"
-                anchors { fill: parent; topMargin: 8; bottomMargin: 8 }
+                anchors { fill: parent; topMargin: panel.compact ? 3 : 8; bottomMargin: panel.compact ? 3 : 8 }
                 model: panel.session.entries
                 currentIndex: panel.session.selected
                 clip: true; reuseItems: true
@@ -202,7 +203,7 @@ Rectangle {
                                     Text {
                                         id: number
                                         visible: !row.chosen; anchors.centerIn: parent
-                                        text: row.index + 1; font { family: "Menlo"; pixelSize: 10 }
+                                        text: row.index + 1; font { family: panel.mac ? "Menlo" : "Consolas"; pixelSize: 10 }
                                         color: "white"
                                     }
                                     Glyph { visible: row.chosen; anchors.centerIn: parent; kind: "play"; ink: "#231912"; width: 11 }
@@ -211,13 +212,13 @@ Rectangle {
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 3
                                 Text {
-                                    text: row.filename; textFormat: Text.PlainText
+                                    text: row.path === demoClip ? "暮光航线" : row.filename; textFormat: Text.PlainText
                                     color: row.chosen ? panel.accent : "#eceef5"
                                     Layout.fillWidth: true; elide: Text.ElideMiddle
                                     font { pixelSize: 14; weight: Font.Medium }
                                 }
                                 Text {
-                                    text: panel.mac && row.path === demoClip ? "内置试剪样片" : row.detail; textFormat: Text.PlainText
+                                    text: row.path === demoClip ? "内置试剪样片" : row.detail; textFormat: Text.PlainText
                                     color: "#a0a7b9"; font.pixelSize: 12
                                     Layout.fillWidth: true; elide: Text.ElideLeft
                                 }
@@ -236,6 +237,7 @@ Rectangle {
         }
         Rectangle { color: "#292c36"; Layout.fillWidth: true; Layout.preferredHeight: 1 }
         Text {
+            visible: !panel.compact || !!panel.error
             Layout.fillWidth: true
             Layout.margins: 15; font.pixelSize: 12
             color: "#a3abbd"; elide: Text.ElideRight

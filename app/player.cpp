@@ -24,11 +24,9 @@ Player::Player() {
     setProperty("osd-level", 0);
     setProperty("sub-auto", "no");
     setProperty("audio-file-auto", "no");
-#ifdef Q_OS_MACOS
     // Opening one file does not grant access to its siblings. Even with
     // subtitles and external audio off, mpv otherwise searches for cover art.
     setProperty("autoload-files", "no");
-#endif
     setProperty("ytdl", "no");
     setProperty("save-position-on-quit", "no");
     setProperty("cache-on-disk", "no");
@@ -127,7 +125,11 @@ bool Player::isDirectory(const QString &path) const {
 QString Player::name() const { return QFileInfo(m_path).fileName(); }
 
 QString Player::previewKey(const QString &path) {
+#ifdef Q_OS_WIN
+    return QString::fromLatin1(path.toUtf8().toHex());
+#else
     return QString::fromLatin1(QFile::encodeName(path).toHex());
+#endif
 }
 
 bool Player::showFolder(const QString &path) const {
@@ -196,7 +198,6 @@ void Player::completed() {
     }
     m_target = m_inflight = -1;
     if (m_loading) {
-#ifdef Q_OS_MACOS
         const auto w = getProperty("width").toInt();
         const auto h = getProperty("height").toInt();
         const auto codec = getProperty("video-format").toString().toUpper();
@@ -209,7 +210,6 @@ void Player::completed() {
         m_audioStream = tracks.value("audio").toList().value(tracks.value("selected").toInt())
                             .toMap().value("stream", -1).toInt();
         emit videoInfoChanged();
-#endif
         m_precisionError = checkPrecision();
         emit selectionChanged();
     }

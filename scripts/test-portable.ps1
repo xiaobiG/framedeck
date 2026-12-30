@@ -1,6 +1,6 @@
 # Standalone acceptance test. Use only a trusted local FrameDeck archive.
 # Compatible with Windows PowerShell 5.1 and pwsh. No SDK, Python or system FFmpeg needed.
-param([string]$Archive, [switch]$WebmSource)
+param([string]$Archive, [switch]$WebmSource, [string]$PreviousArchive)
 $ErrorActionPreference = 'Stop'
 if (!$Archive) {
     $project = Get-Content -LiteralPath "$PSScriptRoot/../CMakeLists.txt" -Raw
@@ -33,7 +33,8 @@ function Test-PackageFiles {
     Assert-FrameDeckTest ($paths.Count -gt 0) "Verified $($paths.Count) packaged files"
 }
 Test-PackageFiles
-$unexpected = @(Get-ChildItem -LiteralPath $pkg -Recurse -File | Where-Object { $_.Name -match 'Qt6Test|qmldbg_|\.sqlite3|\.ini$|\.log$|\.part$|\.pdb$|\.(mp4|mkv|webm)$' })
+$demo = Join-Path $pkg 'Tools\FrameDeck-demo.mp4'
+$unexpected = @(Get-ChildItem -LiteralPath $pkg -Recurse -File | Where-Object { $_.FullName -ne $demo -and $_.Name -match 'Qt6Test|qmldbg_|\.sqlite3|\.ini$|\.log$|\.part$|\.pdb$|\.(mp4|mkv|webm)$' })
 Assert-FrameDeckTest (!$unexpected.Count -and !(Test-Path -LiteralPath "$pkg/Data")) 'No sessions, debug tools or user files'
 $sampleDir = Join-Path $pkg ('Sample ' + [char]0x89c6 + [char]0x9891)
 New-Item -ItemType Directory -Path $sampleDir | Out-Null
@@ -71,16 +72,16 @@ public static class FrameDeckAcceptance {
 '@
 }
 
-function Start-TestWindow([string]$Label, [string]$Open = '', [string]$Expected = $sampleName) {
-    $start = [Diagnostics.ProcessStartInfo]::new("$pkg/FrameDeck.exe")
+function Start-TestWindow([string]$Label, [string]$Open = '', [string]$Expected = $sampleName, [string]$Bundle = $pkg) {
+    $start = [Diagnostics.ProcessStartInfo]::new("$Bundle/FrameDeck.exe")
     $start.WorkingDirectory = $root
     $start.UseShellExecute = $false
     $start.RedirectStandardError = $true
     $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
-    $start.EnvironmentVariables['QT_FORCE_STDERR_LOGGING'] = '1'
     foreach ($key in @($start.EnvironmentVariables.Keys)) {
         if ($key -match '^(FRAMEDECK_|QML|QT_|MPV_|QMAKE)') { $start.EnvironmentVariables.Remove($key) }
     }
+    $start.EnvironmentVariables['QT_FORCE_STDERR_LOGGING'] = '1'
     if ($Open) { $start.Arguments = '"' + $Open + '"' }
     $p = [Diagnostics.Process]::Start($start)
     $err = $p.StandardError.ReadToEndAsync()
@@ -115,7 +116,26 @@ function Get-UserState {
     return ($files -join '|')
 }
 $before = Get-UserState
-$first = Start-TestWindow 'Initial' $sampleDir
+if ($PreviousArchive) {
+    # Only run a trusted prior package in a fresh directory with a generated fixture.
+    $previous = (Resolve-Path -LiteralPath $PreviousArchive).Path
+    $expectedHash = (Get-Content -LiteralPath "$previous.sha256" -First 1).Split(' ')[0]
+    Assert-FrameDeckTest ((Get-FileHash -LiteralPath $previous).Hash -eq $expectedHash) 'Prior ZIP digest'
+    [IO.Compression.ZipFile]::ExtractToDirectory($previous, "$root/previous")
+    $old = "$root/previous/FrameDeck"
+    Assert-FrameDeckTest (!(Test-Path -LiteralPath "$old/Data")) 'Prior package has no user data'
+    $originalSource = Join-Path $old (Split-Path -Leaf $sampleDir)
+    Copy-Item -LiteralPath $sampleDir -Destination $originalSource -Recurse
+    $original = Start-TestWindow 'Prior' $originalSource -Bundle $old
+    Close-TestWindow $original
+    $priorHash = (Get-FileHash -LiteralPath "$old/Data/library.sqlite3").Hash
+    Copy-Item -LiteralPath "$old/Data" -Destination "$pkg/Data" -Recurse
+    [IO.Directory]::Move($originalSource, "$old/offline")
+    $first = Start-TestWindow 'Upgraded'
+    Write-Output 'PASS resume with copied prior Data and package-relative media'
+} else {
+    $first = Start-TestWindow 'Initial' $sampleDir
+}
 try {
     $modules = $first.process.Modules
     $required = 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','Qt6Core.dll','Qt6Quick.dll','libmpv-2.dll','MpvQt.dll','qwindows.dll'
@@ -186,15 +206,30 @@ try {
     $missing = Start-TestWindow 'MissingTool'
     try {
         Assert-FrameDeckTest ($missing.process.MainWindowTitle.Contains([string][char]0x7f3a + [char]0x5931)) 'Missing tool warning'
-        if (![FrameDeckAcceptance]::Press($missing.process.MainWindowHandle,0x47)) {
-            throw 'Missing tool test lost focus. Repeat on an unlocked interactive desktop.'
-        }
+        $active = [FrameDeckAcceptance]::Press($missing.process.MainWindowHandle,0x47)
         Start-Sleep -Milliseconds 1500
         Assert-FrameDeckTest (@(Get-ChildItem -LiteralPath "$pkg/Clips" -Filter '*.mp4').Count -eq 2) 'Incomplete bundle did not silently export'
+        # Positive control: F4 must still copy the source without ffprobe.
+        # A blocked shortcut or a lost test window must not yield a false pass.
+        $null = [FrameDeckAcceptance]::Press($missing.process.MainWindowHandle,0x73)
+        $copy = Join-Path "$pkg/Clips" $sampleName
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        while (!(Test-Path -LiteralPath $copy) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+        if (!$active -and !(Test-Path -LiteralPath $copy)) { throw 'Missing tool test lost focus. Repeat on an unlocked interactive desktop.' }
+        Assert-FrameDeckTest ((Get-FileHash -LiteralPath $copy).Hash -eq $sampleHash) 'F4 still works without ffprobe'
     } finally { Close-TestWindow $missing }
 } finally { [IO.File]::Move("$probe.disabled",$probe) }
 Assert-FrameDeckTest ($sampleHash -eq (Get-FileHash -LiteralPath "$sampleDir/$sampleName").Hash) 'Source unchanged'
 Assert-FrameDeckTest (!(Get-ChildItem -LiteralPath "$pkg/Clips" -Force | Where-Object { $_.Name -match '\.part$|^\.framedeck-' })) 'No residual export work files'
 Assert-FrameDeckTest ($before -eq (Get-UserState)) 'FrameDeck AppData files unchanged'
+if ($PreviousArchive) {
+    Assert-FrameDeckTest ($priorHash -eq (Get-FileHash -LiteralPath "$old/Data/library.sqlite3").Hash) 'Prior database unchanged'
+    [IO.Directory]::Move("$old/offline", $originalSource)
+    $rollback = Start-TestWindow 'Rollback' -Bundle $old
+    Close-TestWindow $rollback
+    Write-Output 'PASS prior package can still resume independently'
+}
 Test-PackageFiles
 Write-Output "PASS ZIP acceptance $hash"

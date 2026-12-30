@@ -15,3 +15,5 @@ Assert-FrameDeckCommand 'CMake configure'
 cmake --build build -j 6
 Assert-FrameDeckCommand 'FrameDeck build'
 & "$PSScriptRoot/media-tools.ps1" -Destination "$PWD/build/Tools" -Source $MediaBin
+python -B "$PSScriptRoot/practice_clip.py"
+Assert-FrameDeckCommand 'Generate practice clip'

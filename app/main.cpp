@@ -11,12 +11,15 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include "waveform.h"
 #ifdef Q_OS_MACOS
 #include "mac.h"
 #include "updates.h"
-#include "waveform.h"
 #include <QStandardPaths>
 #include <QSurfaceFormat>
+#else
+#include "updates_win.h"
+void installPreviews(QQmlEngine &engine);
 #endif
 #include <cstring>
 
@@ -54,11 +57,11 @@ int main(int argc, char *argv[]) {
         QCoreApplication worker(argc, argv);
         return decodeFragment(worker.arguments());
     }
-#ifdef Q_OS_MACOS
 #ifdef FRAMEDECK_SMOKE
-    if (qEnvironmentVariable("FRAMEDECK_LIBRARY_TEST") == "mac-pref-write")
+    if (qEnvironmentVariable("FRAMEDECK_LIBRARY_TEST").endsWith("-pref-write"))
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 #endif
+#ifdef Q_OS_MACOS
     // The macOS default is legacy OpenGL 2.1. MpvQt renders into Qt's FBO.
     auto format = QSurfaceFormat::defaultFormat();
     format.setVersion(4, 1);
@@ -115,17 +118,21 @@ int main(int argc, char *argv[]) {
 #endif
     ClipQueue queue;
     Library library;
-#ifdef Q_OS_MACOS
     Waveform audioEnvelope;
+#ifdef Q_OS_MACOS
     MacUpdates updates(persistent ? storage.filePath("preferences.ini") : QString());
+#else
+    WindowsUpdates updates(persistent ? storage.filePath("preferences.ini") : QString());
 #endif
     QQmlApplicationEngine engine;
-#ifdef Q_OS_MACOS
     engine.rootContext()->setContextProperty("audioEnvelope", &audioEnvelope);
-    engine.rootContext()->setContextProperty("macUpdates", &updates);
+    engine.rootContext()->setContextProperty("updateService", &updates);
     installPreviews(engine);
+#ifdef Q_OS_MACOS
     engine.rootContext()->setContextProperty("demoClip",
         QDir::cleanPath(package.absoluteFilePath("../Resources/暮光航线.mp4")));
+#else
+    engine.rootContext()->setContextProperty("demoClip", package.filePath("Tools/FrameDeck-demo.mp4"));
 #endif
     for (const auto &arg : app.arguments().mid(1)) {
         QFileInfo file(arg);
@@ -149,8 +156,8 @@ int main(int argc, char *argv[]) {
     if (!player) return 2;
 #ifdef Q_OS_MACOS
     app.attach(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
-    updates.attach(engine.rootObjects().first());
 #endif
+    updates.attach(engine.rootObjects().first());
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &engine, [&engine] {
         QMetaObject::invokeMethod(engine.rootObjects().first(), "checkpoint");
     });

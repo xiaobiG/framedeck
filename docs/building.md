@@ -34,6 +34,7 @@ cargo test --locked -p framedeck-core -- --test-threads=2
 ```powershell
 ./scripts/build.ps1 -Smoke
 ./scripts/stage.ps1 -Name FrameDeck-Test
+python -B scripts/test-windows-editor.py
 cargo test --locked -p framedeck-core --test decoder -- --ignored
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test -TasksOnly
@@ -42,6 +43,8 @@ cargo test --locked -p framedeck-core --test decoder -- --ignored
 ```
 
 这些测试会打开独立窗口。任务恢复测试会中断自己的测试进程。使用隔离数据与合成视频，不要传入个人资料。
+
+`test-windows-editor.py` 使用新建的 `build/editor-*` 目录。`--only timeline` 检查胶片、悬停、全屏、变帧率和长音轨；`--only preferences` 跨进程检查设置、导出原速及音轨；`--only updates` 模拟混合平台发布及损坏文件。仅显式传入 `--online` 时测试手动 HTTPS 请求。可设置 `QT_SCALE_FACTOR` 复测缩放。Windows 构建脚本通过 `FrameDeckArt` 和 `scripts/practice_clip.py` 生成 12 秒样片，包内唯一允许的视频路径为 `Tools/FrameDeck-demo.mp4`。
 
 ## Windows 绿色包
 
@@ -52,6 +55,8 @@ python ./scripts/check-release.py $zip
 ./scripts/test-portable.ps1 -Archive $zip
 ./scripts/test-portable.ps1 -Archive $zip -WebmSource
 ```
+
+另行验证迁移时，可对两个受信任的本地发行包执行 `./scripts/test-portable.ps1 -Archive $zip -PreviousArchive out/FrameDeck-0.6.0-win64-portable.zip`。脚本会分别解压，运行旧版建立合成目录记录，复制旧 Data 后用新版恢复，最后检查旧包可独立回退。
 
 打包会重新关闭测试驱动，按清单复制程序、运行库、许可文件及媒体工具。输出为 `out/FrameDeck-<版本>-win64-portable.zip` 和同名 `.sha256`。仅对受信任的 ZIP 运行验收脚本，它会运行解压后的程序。检查摘要可用 `Get-FileHash -Algorithm SHA256 -LiteralPath $zip`，与同版本摘要文件首列核对。
 

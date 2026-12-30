@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 Popup {
     id: panel
@@ -8,6 +9,13 @@ Popup {
     required property bool busy
     readonly property bool signed: !!service && service.signedUpdates
     readonly property bool waiting: signed && busy
+    readonly property bool windows: Qt.platform.os === "windows"
+    FileDialog {
+        id: archive
+        title: "选择从发布页下载的 Windows 绿色包"
+        nameFilters: ["Windows 绿色包 (*.zip)"]
+        onAccepted: panel.service.verify(selectedFile)
+    }
     width: 444
     focus: true
     modal: true
@@ -44,7 +52,7 @@ Popup {
                 spacing: 4
                 Text { text: "软件更新"; color: "white"; font { pixelSize: 20; weight: Font.DemiBold } }
                 Text {
-                    text: "FrameDeck  " + (panel.service?.version ?? "") + "    ·    Apple Silicon"
+                    text: "FrameDeck  " + (panel.service?.version ?? "") + (panel.windows ? "    ·    Windows x64" : "    ·    Apple Silicon")
                     color: "#acb3c2"; font.pixelSize: 13
                 }
             }
@@ -75,7 +83,8 @@ Popup {
         Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.35
             color: "#acb3c2"; font.pixelSize: 13
-            text: panel.signed ? "从 GitHub 获取更新，安装前会校验更新清单和安装包的签名。"
+            text: panel.windows ? "检查 GitHub 上的 Windows 绿色版（含预发布）。仅提醒，需手动下载。校验只读取本地 ZIP，不上传文件。"
+                  : panel.signed ? "从 GitHub 获取更新，安装前会校验更新清单和安装包的签名。"
                                : "发现新版时会提醒你前往 GitHub 手动下载安装。\n检查时不会上传视频或播放记录。"
         }
         Text {
@@ -87,11 +96,16 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             DeckButton { text: "发布页 ↗"; quiet: true; onClicked: panel.service.openReleases() }
+            DeckButton {
+                text: "校验 ZIP"; visible: panel.windows && !!panel.service?.canVerify
+                enabled: !panel.service?.checking
+                onClicked: archive.open()
+            }
             Item { Layout.fillWidth: true }
             DeckButton {
                 objectName: "checkForUpdates"; primary: true
                 enabled: !!panel.service && !panel.service.checking && !panel.waiting
-                text: panel.service?.checking ? "检查中…" : "检查更新"
+                text: panel.service?.checking ? "处理中…" : "检查更新"
                 onClicked: panel.check()
             }
         }

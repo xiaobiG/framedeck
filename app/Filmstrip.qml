@@ -9,6 +9,7 @@ Item {
     required property int revision
     required property int waveHeight
     readonly property color mint: "#81f0d2"
+    readonly property string digits: Qt.platform.os === "osx" ? "Menlo" : "Consolas"
     readonly property real duration: slider.total
     readonly property real start: slider.from
     readonly property real span: slider.span
@@ -67,6 +68,14 @@ Item {
     function url(type, ms) {
         return "image://preview/" + type + "/" + ms + "/" + revision + "/" + key
     }
+    function cellUrl(index, ms) {
+        // For dense Windows strips decode the visible interval only once.
+        // Very narrow views retain accurate individual seeks for frame work.
+        const step = sampled.y / count
+        if (Qt.platform.os === "windows" && step >= .08 && step <= 1.5 && sampled.y <= 18)
+            return url("sheet", [Math.floor(sampled.x*1000), Math.round(sampled.y*1000), count, index].join("-"))
+        return url(step < .4 ? "frame" : "strip", ms)
+    }
     function tick(time) {
         const text = stamp(time)
         return text.slice(duration >= 3600 ? 0 : 3, span < 12 ? 12 : span < 120 ? 10 : 8)
@@ -87,7 +96,7 @@ Item {
                     visible: index % 5 === 0 && index < parent.parent.sections * 5
                     x: 5; y: -4
                     text: strip.tick(strip.start + strip.span * index / (parent.parent.sections * 5)).replace(/\.0$/, "")
-                    font { family: "Menlo"; pixelSize: 10 }
+                    font { family: strip.digits; pixelSize: 10 }
                     color: "#a2a9b9"
                 }
             }
@@ -108,7 +117,7 @@ Item {
                 x: Math.round(index * track.width / Math.max(1, strip.count))
                 width: Math.max(0, Math.round((index + 1) * track.width / Math.max(1, strip.count)) - x - 1)
                 height: Math.max(0, track.height - strip.waveHeight)
-                source: strip.count && strip.key ? strip.url(strip.sampled.y < .4*strip.count ? "frame" : "strip", ms) : ""
+                source: strip.count && strip.key ? strip.cellUrl(index, ms) : ""
                 fillMode: Image.PreserveAspectCrop; clip: true
                 opacity: status === Image.Ready ? (strip.aligned ? .96 : .22) : 0
                 Behavior on opacity { NumberAnimation { duration: 120 } }
@@ -180,7 +189,7 @@ Item {
                     width: 15; height: 23; radius: 4; color: parent.color
                     Text {
                         anchors.centerIn: parent; text: pin.index ? "B" : "A"; color: "#082921"
-                        font { family: "Menlo"; pixelSize: 11; bold: true }
+                        font { family: strip.digits; pixelSize: 11; bold: true }
                     }
                 }
                 MouseArea {
@@ -308,7 +317,7 @@ Item {
         width: loaded ? 196 : 128; height: loaded ? 137 : 28
         color: "#101218"; border.color: strip.editing ? strip.mint : "#686f80"; radius: 7
         // Reuse the visible cell's texture during movement. Only a settled
-        // pointer requests an accurate preview from AVFoundation.
+        // pointer requests an accurate preview from the platform provider.
         Image {
             x: 2; y: 2; width: 192; height: 108
             source: popup.coarse ? popup.proxy.source : ""
@@ -328,7 +337,7 @@ Item {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 6 }
             text: (strip.editing ? (strip.dragging ? "B  " : "A  ") : "") +
                   (popup.coarse && !popup.exact ? "≈ " : "") + strip.stamp(strip.editing ? strip.candidate : strip.target/1000)
-            color: strip.editing ? strip.mint : "white"; font { family: "Menlo"; pixelSize: 12 }
+            color: strip.editing ? strip.mint : "white"; font { family: strip.digits; pixelSize: 12 }
         }
     }
 }

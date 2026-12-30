@@ -6,7 +6,7 @@
 
 Mac 安装包与更新功能按 PKG-08 至 PKG-11、DATA-11 复核。[离线测试](../scripts/test-macos-release.py)覆盖发布检查的输入与拒绝路径，[窗口专项](../scripts/test-macos-workflow.py)默认离线，附加 `--online` 才请求 GitHub。真实证书、公证、联网安装与重启单独记录，详见[发行说明](macos-release.md)。
 
-修改[播放与保存偏好](../app/Preferences.qml)时，运行 DATA-07 至 DATA-10 和 SAFE-09。跨进程核对预览音量、静音、倍速和默认目录，分别验证临时实例、失效路径与原音导出。Mac 窗口脚本使用 Qt 文件夹对话框及合成路径。另用[普通包](macos.md#正式版偏好复核)验证 macOS 原生文件夹选择器。Windows 需独立验证。
+修改[播放与保存偏好](../app/Preferences.qml)时，运行 DATA-07 至 DATA-10 和 SAFE-09。跨进程核对预览音量、静音、倍速和默认目录，分别验证临时实例、失效路径与原音导出。Mac 窗口脚本使用 Qt 文件夹对话框及合成路径。另用[普通包](macos.md#正式版偏好复核)验证 macOS 原生文件夹选择器。Windows 运行[编辑器专项](../scripts/test-windows-editor.py)复测 DATA-12、DATA-13 和 SEEK-07，绿色包迁移见[构建说明](building.md)。
 
 macOS 首轮先跑[播放专项](macos.md)，对应 PLAY-07、SEEK-01、RANGE-01、UI-03 的相关步骤和 OUT-06。窗口自动化覆盖范围与人工未测项分开记录，保留 Windows 基线。
 
