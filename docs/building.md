@@ -42,9 +42,9 @@ cargo test --locked -p framedeck-core --test decoder -- --ignored
 ./scripts/smoke-library.ps1 -Staged -Name FrameDeck-Test -FormatsOnly
 ```
 
-这些测试会打开独立窗口。任务恢复测试会中断自己的测试进程。使用隔离数据与合成视频，不要传入个人资料。
+这些测试会打开独立窗口。快捷键测试需要窗口保持前台；日志中出现 `active=0` 时请在窗口不受打扰的桌面复测。任务恢复测试会中断自己的测试进程。使用隔离数据与合成视频，不要传入个人资料。
 
-`test-windows-editor.py` 使用新建的 `build/editor-*` 目录。`--only timeline` 检查胶片、悬停、全屏、变帧率和长音轨；`--only preferences` 跨进程检查设置、导出原速及音轨；`--only updates` 模拟混合平台发布及损坏文件。仅显式传入 `--online` 时测试手动 HTTPS 请求。可设置 `QT_SCALE_FACTOR` 复测缩放。Windows 构建脚本通过 `FrameDeckArt` 和 `scripts/practice_clip.py` 生成 12 秒样片，包内唯一允许的视频路径为 `Tools/FrameDeck-demo.mp4`。
+`test-windows-editor.py` 使用新建的 `build/editor-*` 目录。`--only switching` 测量换片期间的界面位移；`--only timeline` 检查胶片、悬停、全屏、变帧率和长音轨；`--only preferences` 跨进程检查设置、导出原速及音轨；`--only updates` 模拟混合平台发布及损坏文件。仅显式传入 `--online` 时测试手动 HTTPS 请求。可设置 `QT_SCALE_FACTOR` 复测缩放。Windows 构建脚本通过 `FrameDeckArt` 和 `scripts/practice_clip.py` 生成 12 秒样片，包内唯一允许的视频路径为 `Tools/FrameDeck-demo.mp4`。
 
 ## Windows 绿色包
 

@@ -194,6 +194,7 @@ macOS 使用[本机构建与验收流程](macos.md)。播放和剪辑脚本覆�
 | U118 | Windows 播放与导出 | [编辑器专项](../scripts/test-windows-editor.py) `--only preferences` | `PASS first clip uses persisted preview`、`PASS F4 identical copy`、`PASS three-second selection contains 72 frames` |
 | U119 | Windows 更新逻辑 | [编辑器专项](../scripts/test-windows-editor.py) `--only updates` | `PASS Windows prerelease sorted numerically`、`PASS verify local ZIP digest`、`PASS restored update policy`。不含可选联网测试。 |
 | U120 | Windows 胶片和波形 | [编辑器专项](../scripts/test-windows-editor.py) `--only timeline` | `PASS stable preview`、`PASS fullscreen editor`、`PASS VFR handle time`、`PASS second stream with delay and no stale peaks` |
+| U121 | Windows 换片布局 | [编辑器专项](../scripts/test-windows-editor.py) `--only switching`，见 [win-switch](../tests/library.cpp) | 四组 `PASS stable layout throughout video switches`，`max_delta_px` 各项均为零，胶片模式还有 `PASS silent thumbnails fill waveform space`。可设置 `QT_SCALE_FACTOR` 为 1、1.25、1.5、1.75、2 复测。 |
 | V01 | 4K 窗口 | [tests/smoke.cpp](../tests/smoke.cpp)、[scripts/check-media.py](../scripts/check-media.py) | `OK S0-4K-，10 份成品` |
 | Z01 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS Verified … packaged files` |
 | Z02 | 绿色包 | [scripts/test-portable.ps1](../scripts/test-portable.ps1) | `PASS No sessions, debug tools or user files` |

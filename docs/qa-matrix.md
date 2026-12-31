@@ -8,6 +8,8 @@ Mac 安装包与更新功能按 PKG-08 至 PKG-11、DATA-11 复核。[离线测�
 
 修改[播放与保存偏好](../app/Preferences.qml)时，运行 DATA-07 至 DATA-10 和 SAFE-09。跨进程核对预览音量、静音、倍速和默认目录，分别验证临时实例、失效路径与原音导出。Mac 窗口脚本使用 Qt 文件夹对话框及合成路径。另用[普通包](macos.md#正式版偏好复核)验证 macOS 原生文件夹选择器。Windows 运行[编辑器专项](../scripts/test-windows-editor.py)复测 DATA-12、DATA-13 和 SEEK-07，绿色包迁移见[构建说明](building.md)。
 
+Windows 切换视频时运行 UI-06。新文件的时长和音轨需要重新读取，期间标题、视频区、侧栏与时间轴应保持位置，波形只改变胶片内部的空间分配。复测需覆盖加载中的画面，仅比较切换前后两帧会漏掉短暂的跳动。
+
 macOS 首轮先跑[播放专项](macos.md)，对应 PLAY-07、SEEK-01、RANGE-01、UI-03 的相关步骤和 OUT-06。窗口自动化覆盖范围与人工未测项分开记录，保留 Windows 基线。
 
 macOS 浏览与剪辑运行 [Mac 窗口和成品专项](../scripts/test-macos-workflow.py)，对应 DATA-07、SAFE-09、JOB-09。目录拖放、系统打开事件与导出菜单都使用原播放列表和队列。Mac 数据与默认保存位置、退出监督和快捷键见[平台说明](macos.md)。

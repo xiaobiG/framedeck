@@ -588,13 +588,15 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 Text {
+                    objectName: "videoTitle"
                     Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
                     text: root.welcome ? "" : player.source === demoClip ? "暮光航线" : player.name || "本地视频"
                     color: root.media ? "#f6f7fb" : root.dim
                     font.pixelSize: 14; font.weight: root.mac ? Font.DemiBold : Font.Normal
                 }
                 Text {
-                    visible: !!player.videoInfo
+                    // Retain the second line while the next file's metadata is pending.
+                    visible: root.mac ? !!player.videoInfo : root.media
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: player.videoInfo; color: "#9fa5b4"; font.pixelSize: 11
                 }
@@ -798,8 +800,11 @@ ApplicationWindow {
             Rectangle { anchors.centerIn: parent; width: 66; height: 4; radius: 2; color: "#787d8c" }
         }
         readonly property bool compact: width < 1140
-        readonly property bool film: (!root.full || (!root.mac && root.overlay)) &&
-                                     root.prefs.filmstrip && !missingTools && player.duration > 0
+        // On Windows the editor keeps its footprint while open() resets duration
+        // and audioStream. Only the contents depend on the new file's metadata.
+        readonly property bool film: root.prefs.filmstrip && !missingTools &&
+                                     (root.mac ? !root.full && player.duration > 0 :
+                                                 (!root.full || root.overlay) && root.media)
         readonly property bool small: root.height < 650
         // The waveform belongs to the source. Recreating the strip after
         // fullscreen must not start another scan of a potentially long clip.
@@ -816,8 +821,10 @@ ApplicationWindow {
             onTriggered: if (dock.wantWave) audioEnvelope.load(player.source, player.audioStream, player.duration)
         }
         readonly property bool audio: film && wantWave && !audioEnvelope.failed
-        readonly property int waveHeight: audio ? (small ? 17 : 26) : 0
-        readonly property int extra: film ? (small ? 33 : 49) + waveHeight : 0
+        readonly property int waveSpace: small ? 17 : 26
+        readonly property int waveHeight: audio ? waveSpace : 0
+        // Filmstrip uses the entire track for thumbnails when the waveform is hidden.
+        readonly property int extra: film ? (small ? 33 : 49) + (root.mac ? waveHeight : waveSpace) : 0
         height: root.welcome && !root.full ? 0 : 166 + extra; radius: root.full ? 16 : 0
         color: root.full ? "#ef181a21" : root.mac ? "#16171c" : "#191b22"
         border.width: root.full ? 1 : 0; border.color: "#484952"
@@ -848,7 +855,7 @@ ApplicationWindow {
                 enabled: player.duration > 0
                 focusPolicy: Qt.NoFocus
                 readonly property bool editing: !!filmLoader.item && filmLoader.item.editing
-                readonly property bool canZoom: dock.film && !root.blocked && !pressed && !editing
+                readonly property bool canZoom: enabled && dock.film && !root.blocked && !pressed && !editing
                 readonly property real total: Math.max(.001, player.duration)
                 property point view: Qt.point(0, 0)
                 property bool follow: true
@@ -941,6 +948,7 @@ ApplicationWindow {
                     id: filmLoader
                     anchors.fill: parent
                     active: dock.film
+                    visible: bar.enabled
                     sourceComponent: Filmstrip {
                         mediaPlayer: player
                         waveHeight: dock.waveHeight

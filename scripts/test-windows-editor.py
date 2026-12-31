@@ -40,6 +40,15 @@ def media(*args):
     sp.run([ffmpeg, "-nostdin", "-v", "error", "-n", *args], timeout=60, check=True)
 
 
+def switching(work):
+    second = work / "第二段 有声.mp4"
+    silent = work / "竖屏 无声.mp4"
+    media("-i", demo, "-t", "8", "-c", "copy", second)
+    media("-i", demo, "-t", "6", "-an", "-vf", "scale=640:360,transpose=clock",
+          "-c:v", "libx264", "-preset", "veryfast", silent)
+    run(work, "win-switch", demo, second, silent)
+
+
 def timeline(work):
     silent = work / "无声.mp4"
     media("-i", demo, "-an", "-vf", "select='if(between(n,48,112),not(mod(n,2)),1)'",
@@ -88,12 +97,13 @@ def updates(work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--only", choices=["timeline", "preferences", "updates"])
+    cases = (switching, timeline, preferences, updates)
+    parser.add_argument("--only", choices=[case.__name__ for case in cases])
     parser.add_argument("--online", action="store_true", help="Also exercise manual GitHub check")
     args = parser.parse_args()
     base = Path(tempfile.mkdtemp(prefix="editor-", dir=root / "build"))
     print(base, flush=True)
-    for case in (timeline, preferences, updates):
+    for case in cases:
         if args.only and args.only != case.__name__:
             continue
         path = base / case.__name__

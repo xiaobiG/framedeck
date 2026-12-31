@@ -263,6 +263,78 @@ int exerciseLibrary(QQuickWindow *w, const QDir &dir, const QString &phase) {
         QCoreApplication::sendEvent(w, &event);
         return event.isAccepted();
     };
+    if (phase == "win-switch") {
+        const auto clips = qmlContext(w)->contextProperty("initialVideos").toStringList();
+        if (clips.size() != 3 || !wait([&]{ return at(clips[0]) && envelope->available(); },
+                                      "initial clip with audio")) return 180;
+        auto *panel = findVisible(w->contentItem(), "playlist");
+        auto *dock = findVisible(w->contentItem(), "dock");
+        auto *title = findVisible(w->contentItem(), "videoTitle");
+        bar = findVisible(w->contentItem(), "scrubber");
+        if (!panel || !dock || !title || !bar) return 181;
+        auto exercise = [&](bool film) {
+            QTest::qWait(120); // Allow the requested resize or mode change to settle.
+            const auto video = p->height(), list = panel->height(), top = dock->y();
+            const auto titleY = title->mapToScene({0, 0}).y();
+            const auto scrubber = bar->mapRectToScene(bar->boundingRect());
+            qreal videoDelta = 0, listDelta = 0, dockDelta = 0, titleDelta = 0;
+            bool barMoved = false;
+            int frames = 0;
+            QObject guard;
+            // Sample during loading: a collapse and recovery can have identical endpoints.
+            QObject::connect(p, &QQuickItem::heightChanged, &guard, [&] {
+                videoDelta = qMax(videoDelta, qAbs(p->height() - video));
+            });
+            QObject::connect(w, &QQuickWindow::afterAnimating, &guard, [&] {
+                ++frames;
+                listDelta = qMax(listDelta, qAbs(panel->height() - list));
+                dockDelta = qMax(dockDelta, qAbs(dock->y() - top));
+                titleDelta = qMax(titleDelta, qAbs(title->mapToScene({0, 0}).y() - titleY));
+                if (bar->mapRectToScene(bar->boundingRect()) != scrubber) barMoved = true;
+            });
+            auto thumbnailHeight = [&] {
+                auto *cell = findVisible(w->contentItem(), "sample0");
+                return cell && cell->property("sourceSize").toSize().width() > 1 ? cell->height() : 0;
+            };
+            auto ready = [&](int index) {
+                const bool wave = film && index != 2;
+                return at(clips[index]) && (p->audioStream() >= 0) == (index != 2) &&
+                    bool(findVisible(w->contentItem(), "filmstrip")) == film &&
+                    (!film || thumbnailHeight() > 0) &&
+                    bool(findVisible(w->contentItem(), "waveform")) == wave && envelope->available() == wave;
+            };
+            QTest::keyClick(w, Qt::Key_Down);
+            if (!wait([&]{ return ready(1); }, "next clip with audio")) return false;
+            const auto withAudio = thumbnailHeight();
+            const auto right = p->mapToScene({p->width()*.85, p->height()*.25}).toPoint();
+            QTest::mouseMove(w, right);
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, right);
+            if (!wait([&]{ return ready(2); }, "right zone opens silent portrait clip")) return false;
+            const bool expanded = thumbnailHeight() > withAudio;
+            QTest::keyClick(w, Qt::Key_Up);
+            QTest::keyClick(w, Qt::Key_Up);
+            if (!wait([&]{ return ready(0); }, "rapid previous returns to first clip")) return false;
+            QTest::qWait(100);
+            log << w->width() << "x" << w->height() << " film=" << film << " full=" << prop("full").toBool()
+                << " frames=" << frames
+                << " max_delta_px video=" << videoDelta << " playlist=" << listDelta << " dock=" << dockDelta
+                << " title=" << titleDelta << " scrubber_moved=" << barMoved << Qt::endl;
+            return check(frames > 0 && !videoDelta && !listDelta && !dockDelta && !titleDelta && !barMoved,
+                         "stable layout throughout video switches") &&
+                   (!film || check(expanded, "silent thumbnails fill waveform space"));
+        };
+        if (!exercise(true)) return 182;
+        w->resize(w->minimumSize());
+        if (!exercise(true)) return 183;
+        QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier);
+        if (!exercise(false)) return 184;
+        QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(w, Qt::Key_F);
+        if (!wait([&]{ return prop("full").toBool(); }, "fullscreen switch test")) return 185;
+        QTest::keyClick(w, Qt::Key_C);
+        if (!wait([&]{ return dock->isVisible() && envelope->available(); }, "floating timeline")) return 186;
+        return exercise(true) ? 0 : 187;
+    }
     if (phase == "mac-envelope" || phase == "win-envelope") {
         const auto hour = dir.filePath("一小时.flac");
         const auto video = dir.filePath("无声.mp4");
